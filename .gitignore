@@ -28,3 +28,8 @@ worker/.wrangler/
 
 # Per-session SRT transcripts (main.py → transcript.py)
 transcripts/
+
+# Swift package build artifacts + staged Python runtime (app/build/stage_python.sh output)
+app/.build/
+app/.build-cache/
+app/Resources/
