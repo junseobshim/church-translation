@@ -57,6 +57,20 @@ _DATED_TRANSCRIPT = re.compile(
     r"^(\d{4}-\d{2}-\d{2})(?:_\d{2}-\d{2}-\d{2}|-(?:%s))\.srt$" % "|".join(CONGREGATION_LANGUAGE))
 
 
+def _check_sdk() -> None:
+    """messages.parse (structured output) needs anthropic 0.96+; an older
+    install would otherwise fail with an AttributeError deep in find_sermon."""
+    try:
+        have = tuple(int(x) for x in anthropic.__version__.split(".")[:2])
+    except ValueError:
+        return
+    if have < (0, 96):
+        raise SermonUploadError(
+            f"The installed anthropic package ({anthropic.__version__}) is too old "
+            f"for sermon upload; it needs 0.96 or newer. In the church-translation "
+            f"folder, run: venv/bin/pip install -r requirements.txt")
+
+
 def current_congregation() -> str:
     """kc, ec or harvest when the macOS account has that name (any case), else kc."""
     user = getpass.getuser().lower()
@@ -287,6 +301,7 @@ def run(directory: Path = Path(TRANSCRIPTS_DIR), day: Optional[date] = None,
         dry_run: bool = False, log: Callable[[str], None] = print) -> dict:
     """Do all the steps. Returns a summary for display; raises
     SermonUploadError with an operator-facing message on any stop."""
+    _check_sdk()
     load_dotenv(Path(__file__).with_name(".env"), override=True)
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
