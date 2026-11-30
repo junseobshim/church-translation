@@ -292,8 +292,11 @@ def run(directory: Path = Path(TRANSCRIPTS_DIR), day: Optional[date] = None,
     if not api_key:
         raise SermonUploadError("Missing ANTHROPIC_API_KEY in .env.")
     link = os.environ.get(UPLOAD_URL_ENV, "").strip()
-    if not dry_run and not link:
-        raise SermonUploadError(f"Missing {UPLOAD_URL_ENV} in .env.")
+    if not link:
+        if not dry_run:
+            raise SermonUploadError(f"Missing {UPLOAD_URL_ENV} in .env.")
+        log(f"[Sermon] Warning: {UPLOAD_URL_ENV} isn't set in .env; a real run "
+            f"would stop here.")
 
     day = day or most_recent_sunday()
     congregation = current_congregation()
