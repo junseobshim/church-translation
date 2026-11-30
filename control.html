@@ -583,6 +583,49 @@
     display: none;
   }
 
+  /* Sermon upload (after the service) */
+  .btn-secondary {
+    width: 100%;
+    padding: 13px;
+    border-radius: 10px;
+    background: var(--surface2);
+    border: 1px solid var(--border-active);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .btn-secondary:hover:not(:disabled) { border-color: var(--accent); }
+
+  .btn-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .sermon-result {
+    margin-top: 12px;
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    display: none;
+    overflow-wrap: anywhere;
+  }
+
+  .sermon-result.ok {
+    background: var(--green-dim);
+    border: 1px solid rgba(62,207,142,0.3);
+    color: var(--green);
+  }
+
+  .sermon-result.err {
+    background: var(--red-dim);
+    border: 1px solid rgba(247,95,95,0.3);
+    color: var(--red);
+  }
+
+  .sermon-result .quote { color: var(--text); }
+
   /* Same shape as .error-banner but amber: a degraded session, not a failed
      one — translation still works, it's just paying full price per phrase. */
   .warn-banner {
@@ -761,6 +804,16 @@
   <div id="linksSection" style="display:none">
     <div class="section-title" style="margin-bottom:10px">Viewer links</div>
     <div class="links-row" id="linksRow"></div>
+  </div>
+
+  <!-- Sermon upload (after the service) -->
+  <div class="card">
+    <div class="card-label">After the service</div>
+    <div class="toggle-sub" style="margin:0 0 14px">
+      Finds the sermon in this Sunday's transcripts and uploads it. Stop translation first.
+    </div>
+    <button class="btn-secondary" id="sermonBtn" onclick="uploadSermon()">Upload sermon transcript</button>
+    <div class="sermon-result" id="sermonResult"></div>
   </div>
 
 </div>
@@ -1269,6 +1322,7 @@
       document.getElementById('previewCard').style.display = 'none';
       document.getElementById('linksSection').style.display = 'none';
       document.getElementById('cacheWarning').style.display = 'none';
+      document.getElementById('sermonBtn').disabled = false;
       setStatus('ready', 'Session stopped', 'Close tab when done');
       return;
     }
@@ -1306,6 +1360,7 @@
       if (!r.ok || res.error) throw new Error(res.error || 'Failed to start');
 
       running = true;
+      document.getElementById('sermonBtn').disabled = true;
       requestWakeLock();
       document.getElementById('mainBtn').disabled = false;
       document.getElementById('mainBtn').className = 'btn-main stop';
@@ -1324,6 +1379,46 @@
       document.getElementById('mainBtn').disabled = false;
       setStatus('error', 'Failed to start — check terminal for errors');
       showError(e.message);
+    }
+  }
+
+  // ── Sermon upload ──────────────────────────────────────────────────────────
+  // One request does it all (sermon_upload.py): read this Sunday's
+  // transcripts, ask Claude where the sermon is, write <date>-kc.srt, upload.
+  // The server refuses while a session is running, so the button is disabled
+  // then too (see toggleSession).
+  async function uploadSermon() {
+    const btn = document.getElementById('sermonBtn');
+    const box = document.getElementById('sermonResult');
+    btn.disabled = true;
+    btn.textContent = 'Finding the sermon and uploading…';
+    box.style.display = 'none';
+    box.replaceChildren();
+    const line = (text, cls) => {
+      const d = document.createElement('div');
+      if (cls) d.className = cls;
+      d.textContent = text;
+      box.appendChild(d);
+    };
+    try {
+      const r = await fetch('/api/upload-sermon', { method: 'POST' });
+      const res = await r.json().catch(() => ({}));
+      if (!r.ok || res.error) throw new Error(res.error || `Server error ${r.status}`);
+      box.className = 'sermon-result ok';
+      line(`✓ Uploaded ${res.file} · ${res.start}–${res.end} (${res.duration})`);
+      line(`First: ${res.first}`, 'quote');
+      line(`Last: ${res.last}`, 'quote');
+      (res.notes || []).forEach(n => line(`Note: ${n}`));
+      if (res.deleted && res.deleted.length) {
+        line(`Deleted ${res.deleted.length} transcript file(s) from before last Sunday.`);
+      }
+    } catch (e) {
+      box.className = 'sermon-result err';
+      line('⚠ ' + e.message);
+    } finally {
+      btn.disabled = running;
+      btn.textContent = 'Upload sermon transcript';
+      box.style.display = 'block';
     }
   }
 

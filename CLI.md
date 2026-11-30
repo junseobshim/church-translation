@@ -41,6 +41,21 @@ python main.py --outline path/to/sermon.txt
 
 
 
+## Uploading the sermon transcript
+
+After a Sunday service, on the live computer (the control panel's **Upload sermon transcript** button does the same):
+
+```bash
+python sermon_upload.py              # most recent Sunday, today included
+python sermon_upload.py --dry-run    # write the file, don't upload
+```
+
+It reads every transcript saved that Sunday in `transcripts/` (one per session, merged onto one timeline), asks Claude (`claude-sonnet-5-5`) where the sermon starts and ends, and stops if it can't find both. The selection runs from the preacher's first words at the pulpit (thanks for the choir included; a scripture reading before the choir's song left out) to the "Amen" of the closing prayer, plus a one-line handoff right after it. It writes that stretch as `transcripts/<date>-<congregation>.srt`, timed from the preacher's first words, and uploads it with `curl` to `SERMON_UPLOAD_URL` from `.env`. HTTP 201 means stored; 403 means the link is wrong or no longer valid. Running it again replaces the uploaded file. After a successful upload it deletes transcripts in that folder dated before the previous Sunday, so session and sermon files from the last two Sundays (and anything in between) are kept; a dry run only lists what it would delete.
+
+The congregation comes from the macOS account it runs under: `kc`, `ec` or `harvest` (Korean, English, Harvest Spanish) when the username is one of those (ignoring case), otherwise `kc`. It names the file and tells Claude the service language.
+
+`--date YYYY-MM-DD` picks another service day and `--dir PATH` another transcripts folder.
+
 ## CLI Options
 
 

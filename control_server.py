@@ -37,6 +37,8 @@ _outline_temp: Optional[tempfile.NamedTemporaryFile] = None
 # different port than the session is listening on. Survives a stop so a
 # restart on the same port keeps working.
 _caption_port: int = 8080
+# One sermon upload at a time (a double click would otherwise run two).
+_upload_lock = threading.Lock()
 
 # Heartbeat — set to current time whenever /api/heartbeat is called.
 _last_heartbeat: float = 0.0
@@ -297,6 +299,33 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
         if respond:
             self._json(200, {"ok": True})
 
+    # ── /api/upload-sermon ─────────────────────────────────────────────────────
+    def _handle_upload_sermon(self):
+        """Find the sermon in the most recent Sunday's transcripts and upload
+        it (sermon_upload.py). Blocks for the Claude call and the upload,
+        typically well under a minute; the threaded server keeps heartbeats
+        flowing meanwhile."""
+        with _session_lock:
+            if _session_proc and _session_proc.poll() is None:
+                self._json(409, {"error": "Stop translation before uploading the "
+                                          "sermon, so the transcript is complete."})
+                return
+        if not _upload_lock.acquire(blocking=False):
+            self._json(409, {"error": "An upload is already in progress."})
+            return
+        try:
+            import sermon_upload  # lazy: pulls in anthropic, only needed here
+            try:
+                self._json(200, sermon_upload.run())
+            except sermon_upload.SermonUploadError as e:
+                print(f"[Sermon] Stopped: {e}")
+                self._json(422, {"error": str(e)})
+        except Exception as e:
+            print(f"[Sermon] Unexpected error: {e!r}")
+            self._json(500, {"error": f"Unexpected error: {e}"})
+        finally:
+            _upload_lock.release()
+
     # ── /api/status ────────────────────────────────────────────────────────────
     def _serve_status(self):
         with _session_lock:
@@ -441,6 +470,8 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
                 self._handle_shutdown()
             elif path == "/api/goodbye":
                 self._handle_goodbye()
+            elif path == "/api/upload-sermon":
+                self._handle_upload_sermon()
             else:
                 self.send_error(404)
         except BrokenPipeError:
