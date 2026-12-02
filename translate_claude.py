@@ -10,18 +10,44 @@ from main import OUTLINE_WRAPPER, build_prompt
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
-DEFAULT_MODEL = "claude-sonnet-4-6"
+# Thinking is turned off: a live caption can't afford a thinking pause. Both
+# models think by default (adaptive) when `thinking` is omitted. In the 2026-12
+# replays (3 runs of a 10-minute sermon section) adaptive thinking at effort
+# "low" never actually thought, and turning it off scored the same on quality.
+# So turning it off costs nothing and rules out a surprise pause on an unusual
+# phrase.
+#
+# The two models spell "off" differently, and each rejects the other's value
+# with a 400. Sonnet 5.5 rejects "disabled"; "between_tools" is its lowest
+# setting, and with no tools it means no thinking at all. These are also the
+# only models this backend runs: earlier ones needed different thinking and
+# effort handling. main.py checks CLAUDE_MODEL against SUPPORTED_MODELS at
+# startup.
+THINKING_OFF = {
+    "claude-sonnet-5-5": {"type": "between_tools"},
+    "claude-haiku-5-5": {"type": "disabled"},
+}
+SUPPORTED_MODELS = tuple(THINKING_OFF)
+DEFAULT_MODEL = "claude-sonnet-5-5"
 
-# output_config.effort defaults to "high" when omitted. Our output is a single
-# constrained sentence with no tools and no thinking, so there is little for a
-# high effort level to buy — "low" trims token spend and generation time.
+# Our output is a single constrained sentence with no tools, so there is little
+# for a higher effort level to buy. Both thinking-off settings above require
+# effort "high" or below. The API default is "high" on Sonnet 5.5 and "medium"
+# on Haiku 5.5, so it is set explicitly.
 EFFORT = "low"
 
-# Models that accept output_config.effort. Sonnet 4.5 and Haiku 4.5 reject it
-# outright with a 400, and CLAUDE_MODEL in .env can still select either, so
-# this is a real guard rather than a formality. An unrecognized model omits
-# effort entirely, which is the API default and the pre-existing behavior.
-EFFORT_MODELS = frozenset({"claude-sonnet-4-6", "claude-sonnet-5"})
+
+def request_kwargs(model: str) -> dict:
+    """Thinking and effort settings for `model`.
+
+    Sent identically on *every* call that shares a cached prefix: warmup,
+    translation and keepalive. Thinking and effort settings are part of the
+    cached prompt, so a call with different settings would write a separate
+    cache entry and quietly undo the caching this module sets up.
+    """
+    return {"thinking": THINKING_OFF[model], "output_config": {"effort": EFFORT}}
+
+
 # Appended to the user message — never the system prompt — when the worker
 # cannot afford a [SKIP]. Keeping it out of `system` leaves the cached prefix
 # (prompt + outline) byte-identical, so a forced call still reads from cache.
@@ -36,20 +62,6 @@ KEEPALIVE_POLL_SECONDS = 10
 
 
 # ── Client factory ────────────────────────────────────────────────────────────
-
-
-def effort_kwargs(model: str) -> dict:
-    """Extra request kwargs pinning the effort level for `model`.
-
-    Must be applied identically to *every* call sharing a cached prefix —
-    warmup, translation and keepalive. Changing effort between requests
-    invalidates the messages cache, and on some models the system cache that
-    holds the outline too, so setting it on only some of them would quietly
-    undo the caching this module exists to set up.
-    """
-    if model not in EFFORT_MODELS:
-        return {}
-    return {"output_config": {"effort": EFFORT}}
 
 
 def make_client(api_key: str) -> anthropic.Anthropic:
@@ -87,6 +99,11 @@ def warm_cache(client: anthropic.Anthropic,
     (tokens written, tokens read). Exits on failure so an invalid API key or
     model name surfaces before the session starts.
 
+    `max_tokens=0` makes the API process the prompt (writing the cache) and
+    return at once with no content and no output tokens billed. The "ready"
+    placeholder is read but never answered, and the cache breakpoint is on the
+    system block, so the real translation calls hit this entry.
+
     Both numbers matter: a *hit* writes nothing and reads everything, so a
     zero write on its own does not mean caching failed. Restarting a session
     within the 5-minute TTL with the same outline is a hit, and a read also
@@ -95,10 +112,10 @@ def warm_cache(client: anthropic.Anthropic,
     try:
         response = client.messages.create(
             model=model,
-            max_tokens=1,
+            max_tokens=0,
             system=system,
             messages=[{"role": "user", "content": "ready"}],
-            **effort_kwargs(model),
+            **request_kwargs(model),
         )
     except Exception as e:
         sys.exit(f"Cache warmup failed: {e}")
@@ -214,18 +231,40 @@ class Backend:
             max_tokens=4096,
             system=self.system,
             messages=messages,
-            **effort_kwargs(self.model),
+            **request_kwargs(self.model),
         )
-        if resp.stop_reason == "max_tokens":
-            print(f"[{self.target} translation truncated at max_tokens]",
-                  file=sys.stderr)
         u = resp.usage
         cr = getattr(u, "cache_read_input_tokens", 0) or 0
         cw = getattr(u, "cache_creation_input_tokens", 0) or 0
         print(f"[usage {self.target}: in={u.input_tokens} cache_read={cr} "
               f"cache_write={cw} out={u.output_tokens}]", file=sys.stderr)
-        out = resp.content[0].text.strip()
         self.mark_activity()
+        if resp.stop_reason == "refusal":
+            # A safety classifier declined. HTTP 200, usually with no text. An
+            # empty result tells the worker to drop the phrase, not caption it
+            # and not hold it for the next one, which would likely be declined
+            # again.
+            details = getattr(resp, "stop_details", None)
+            category = getattr(details, "category", None)
+            print(f"[{self.target} translation declined"
+                  f"{f' ({category})' if category else ''}; phrase dropped]",
+                  file=sys.stderr)
+            return ""
+        if resp.stop_reason == "max_tokens":
+            print(f"[{self.target} translation truncated at max_tokens]",
+                  file=sys.stderr)
+        # Read text blocks by type, not position. With thinking off we expect
+        # only text, but these models can return `thinking` blocks (e.g.
+        # between_tools progress notes, or adaptive thinking if THINKING_OFF
+        # is ever removed), and content[0] would then be the wrong block.
+        out = "".join(b.text for b in resp.content if b.type == "text").strip()
+        if out and not any(ch.isalnum() for ch in out):
+            # Punctuation only, e.g. "." for a lone verb ending ("주십니다.")
+            # whose meaning the previous caption already showed. Nothing to
+            # display, so return empty and the worker drops it.
+            print(f"[{self.target} punctuation-only output {out!r} dropped]",
+                  file=sys.stderr)
+            return ""
         return out
 
     def start_keepalive(self, stop_event: threading.Event) -> None:
@@ -243,10 +282,10 @@ class Backend:
                     continue
                 response = self.client.messages.create(
                     model=self.model,
-                    max_tokens=1,
+                    max_tokens=0,  # refresh the cache entry only, see warm_cache
                     system=self.system,
                     messages=[{"role": "user", "content": "ready"}],
-                    **effort_kwargs(self.model),
+                    **request_kwargs(self.model),
                 )
                 self.mark_activity()
                 u = response.usage

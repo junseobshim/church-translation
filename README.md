@@ -235,13 +235,17 @@ The cost is one extra call, and only when slot mode, a pending fragment, and a l
 
 ### The concision clause
 
-Added 2026-09-09, and **isolated so it can be removed cleanly** if it proves to cost translation quality. It is one constant, `CONCISION_CLAUSE` in `main.py`, inserted into every system prompt (all sources, all targets, slot mode or not) directly after the "Output ONLY the translation" line:
+**Isolated so it can be removed cleanly** if it proves to cost translation quality. It is one constant, `CONCISION_CLAUSE` in `main.py`, inserted into every system prompt (all sources, all targets, slot mode or not) directly after the `[SKIP]` instructions:
 
-> Display space is limited: prefer the shortest rendering that preserves the full meaning and context. Never trade accuracy, context or literalness for brevity.
+> Screen space is limited, so prefer the shortest rendering that keeps the full meaning, but never drop meaning for brevity.
 
-The intent is a **tie-breaker only**. Accuracy, context-awareness and literalness outrank brevity; brevity decides only among renderings that are already equally faithful. It is phrased as a property of the single output rather than a choice between two, since the model only ever emits one. The second sentence exists to keep the first from being read as a licence to compress, which is the failure mode to watch for in testing — clipped clauses, dropped qualifiers, names or scripture references shortened away.
+The intent is a **tie-breaker only**. Accuracy outranks brevity; brevity decides only among renderings that are already equally faithful. The second half exists to keep the first from being read as a licence to compress, which is the failure mode to watch for in testing: clipped clauses, dropped qualifiers, names or scripture references shortened away. In the December 2026 prompt tests on Sonnet 5.5, removing it made captions longer and padded ("a sign of maturity", "We know that…"), so it stays.
 
-To remove it: delete the `CONCISION_CLAUSE` constant and the single `f"{CONCISION_CLAUSE}"` line in `build_prompt`. Nothing else references it. Costs ~30 tokens per prompt.
+To remove it: delete the `CONCISION_CLAUSE` constant and the single `f"{CONCISION_CLAUSE}"` line in `build_prompt`. Nothing else references it. Costs ~25 tokens per prompt.
+
+### Quotation marks
+
+The rolling context shows the model its own recent captions, so once a few are in quotation marks (a stretch of inner monologue, say) it tends to keep quoting the narration that follows, for the rest of the service. `QUOTE_CLAUSE` in `main.py` limits quotation marks to words the speaker is actually quoting, and tells the model to stop when narration resumes even if its recent captions were quoted. Tested by starting the model in the middle of an unclosed multi-caption quote: without the clause, every later caption stayed quoted in 5 of 5 runs; with it, only genuine quotations did.
 
 ### Knobs, if this needs retuning
 
@@ -267,7 +271,7 @@ The codebase splits into a shared shell plus per-backend modules:
 Alternative backends drop in alongside without modifying the main file beyond extending the `--transcriber` / `--translator` choice lists. They must implement these contracts:
 
 - `Transcriber(source, api_key)` with `run(device_index, on_phrase, stop_event)` — blocking; calls `on_phrase(text)` once per finalized phrase and prints `[Transcription] {text}` itself.
-- `Backend` with `from_outline(client, source, target, outline, model, forceable=False)` classmethod plus `warmup()`, `translate(context, latest, force=False)`, `mark_activity()`, and `start_keepalive(stop_event)` instance methods. Module-level `make_client(api_key)` factory and `DEFAULT_MODEL` constant.
+- `Backend` with `from_outline(client, source, target, outline, model, forceable=False)` classmethod plus `warmup()`, `translate(context, latest, force=False)`, `mark_activity()`, and `start_keepalive(stop_event)` instance methods. Module-level `make_client(api_key)` factory and `DEFAULT_MODEL` constant. Optionally a `SUPPORTED_MODELS` tuple: when present, `main.py` refuses to start with any other model.
 
 `websockets` is Soniox-only and `anthropic` is Claude-only at the import level — both are still required for the default Soniox + Claude path. Once optional backends ship, `requirements.txt` may split into extras keyed by backend.
 

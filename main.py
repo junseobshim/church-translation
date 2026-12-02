@@ -95,14 +95,6 @@ def dominant_lang(weights: dict[str, int], fallback: str) -> str:
 
 # ── Prompt pieces (Claude zone) ───────────────────────────────────────────────
 
-# Just the language plus its examples — the prompt supplies "hesitation
-# fillers" once, ahead of the list, rather than once per language.
-FILLER_CLAUSE_BY_LANG = {
-    "ko": "Korean (아, 어)",
-    "en": "English (uh, um, like, you know, so, I mean)",
-    "es": "Spanish (eh, este, pues, o sea, bueno)",
-}
-
 BIBLE_BY_TARGET = {
     "en": "English Standard Version (ESV)",
     "ko": "New Korean Revised Version (개역개정)",
@@ -115,17 +107,29 @@ REGISTER_BY_TARGET = {
     "es": "",
 }
 
-# Added 2026-09-09. The sanctuary screens fit a limited number of characters, so
-# a shorter rendering is preferred — but strictly as a tie-breaker among
-# renderings that are already equally faithful, never as a reason to compress.
-# Phrased as a property of the single output rather than a choice between two,
-# since the model only ever emits one. Documented in README "Translation
-# pipeline" so it can be lifted out cleanly: delete this constant and its use in
-# build_prompt if testing shows it trading accuracy for brevity.
+# The sanctuary screens fit a limited number of characters, so a shorter
+# rendering is preferred, but only as a tie-breaker among renderings that are
+# already equally faithful, never as a reason to compress. Documented in README
+# "Translation pipeline" so it can be lifted out cleanly: delete this constant
+# and its use in build_prompt if testing shows it trading accuracy for brevity.
+# (In the 2026-12 prompt tests, dropping it made Sonnet 5.5 pad captions.)
 CONCISION_CLAUSE = (
-    "Display space is limited: prefer the shortest rendering that preserves "
-    "the full meaning and context. Never trade accuracy, context or "
-    "literalness for brevity. "
+    "Screen space is limited, so prefer the shortest rendering that keeps the "
+    "full meaning, but never drop meaning for brevity. "
+)
+
+# The rolling context shows the model its own recent captions, so once a few
+# of them are in quotation marks (e.g. a stretch of inner monologue) it tends
+# to keep quoting the narration that follows, indefinitely. The second
+# sentence breaks that loop: in the 2026-12 tests, starting from an unclosed
+# multi-caption quote, the previous prompt quoted every later caption in 5 of 5
+# runs, and with this clause only genuine quotations stayed quoted.
+QUOTE_CLAUSE = (
+    "Use quotation marks only around words the speaker is quoting (someone's "
+    "speech or thoughts, or Scripture), never around the speaker's own "
+    "narration. Each caption is punctuated on its own: when the speaker returns "
+    "to narration, use no quotation marks, even if your recent captions were "
+    "quoted. "
 )
 
 # Proper-noun / address preferences, keyed by (source, target).
@@ -234,42 +238,47 @@ def build_prompt(source: str, target: str, forceable: bool = False) -> str:
     direct conflict with the system prompt. Off for every other session, so
     the ordinary path's prompt — and its cache entry — stay untouched.
     """
+    # Tuned for Sonnet 5.5 (2026-12, replaying a recorded sermon, blind-judged).
+    # Each line is here because removing it measurably hurt: without the
+    # words-present line the model invents verbs for fragments, and without the
+    # concision line it pads. Rules the model already followed unprompted
+    # (caption text only, no language prefixes, the per-language filler
+    # examples) were dropped.
     composition = SOURCE_COMPOSITION[source]
-    langs_present = SOURCE_LANGS[source]
-    fillers = ", ".join(FILLER_CLAUSE_BY_LANG[l] for l in langs_present)
     tname = LANG_NAMES[target]
-    same_lang_clause = (
-        f"For segments already in {tname}, keep them unchanged. "
-        f"Translate segments in other languages into {tname}, even if they repeat "
-        "or paraphrase already-translated content — always include both."
-    )
     prefs = TERM_PREFS_BY_PAIR[(source, target)]
-    prefs_clause = f"Preferred terms: {prefs} " if prefs else ""
+    prefs_clause = f" Preferred terms: {prefs}" if prefs else ""
+    # Without the "no verb or predicate" example, Sonnet 5.5 almost never
+    # skips: it captions "So we" or "But this…" on their own, which happens
+    # constantly live because Korean is verb-final. With it, it skips short
+    # predicate-less fragments and still captions long ones right away.
     skip_clause = (
-        "If the fragment is too incomplete or garbled, output exactly: [SKIP] "
-        "Short fragments that lack a verb or predicate and cannot stand alone as a "
-        "meaningful sentence should be [SKIP]ped — they will "
-        + ("usually be prepended to the next phrase automatically. Occasionally a phrase "
-           "arrives marked as non-continuable, because the speaker changed language and "
-           "nothing further will complete it; translate that one as it stands, however "
-           "incomplete, rather than answering [SKIP]. "
+        "If a phrase is too incomplete or garbled to caption on its own, such as "
+        "a fragment with no verb or predicate yet, reply exactly [SKIP] and it will "
+        + ("usually be joined to the next phrase. Occasionally a phrase arrives "
+           "marked as non-continuable, because the speaker changed language and "
+           "nothing further will complete it; caption that one as it stands, "
+           "however incomplete, rather than answering [SKIP]. "
            if forceable else
-           "be prepended to the next phrase automatically. ")
+           "be joined to the next phrase. ")
     )
     return (
-        f"You are a live translation assistant for {_article(composition)} "
-        f"{composition} church sermon. "
-        "You receive a rolling context window of recent phrases; prior translations are provided as context. "
-        f"Translate ONLY the latest input into {tname}. "
-        f"Drop hesitation fillers: {fillers}. "
-        f"{same_lang_clause} "
-        f"{prefs_clause}"
-        "Output ONLY the translation — no commentary, notes, or language code prefix. "
-        f"{CONCISION_CLAUSE}"
-        "Phrases may arrive as incomplete clauses. Translate only the words present — "
-        "never infer or complete missing verbs or conclusions. "
+        f"You caption {_article(composition)} {composition} church sermon live "
+        f"in {tname}, one phrase at a time. "
+        "Earlier phrases and your captions for them are shown for context and "
+        "are already on screen, so caption only the newest phrase and don't "
+        "repeat words already captioned. "
+        f"Keep segments already in {tname} as spoken, and translate the rest "
+        f"into {tname}, even when the speaker restates something in another "
+        "language. "
+        "Omit hesitation fillers. "
+        "Phrases often break mid-sentence: translate only the words present, "
+        "without adding a verb or conclusion the speaker hasn't said yet. "
         f"{skip_clause}"
-        f"When quoting or referencing Bible passages, use the {BIBLE_BY_TARGET[target]} for {tname}."
+        f"{CONCISION_CLAUSE}"
+        f"{QUOTE_CLAUSE}"
+        f"Quote the Bible from the {BIBLE_BY_TARGET[target]}."
+        f"{prefs_clause}"
         f"{REGISTER_BY_TARGET[target]}"
     )
 
@@ -638,6 +647,14 @@ class TranslationWorker:
             print(f"[{self.backend.target} flush error: {e}]", file=sys.stderr)
             self.backend.mark_activity()
             return
+        if not out:
+            # No caption for this fragment (e.g. a declined request, which the
+            # backend has already logged). Drop it rather than merge it into
+            # the next phrase, where it would most likely be declined again.
+            self.pending_text = ""
+            self.pending_weights = {}
+            self.pending_lang = None
+            return
         if "[SKIP]" in out:
             # Refused the directive. Harmless — the caller falls back to the
             # ordinary merge — but it cost a round trip and the merged line
@@ -714,6 +731,15 @@ class TranslationWorker:
             if len(batch) > 1:
                 print(f"[worker {self.backend.target}: coalesced={len(batch)}]",
                       file=sys.stderr)
+            if not out:
+                # No caption for this batch (e.g. a declined request, which the
+                # backend has already logged). Drop it: an empty line on screen
+                # helps nobody, and holding it for the next phrase would most
+                # likely get that one declined too.
+                self.pending_text = ""
+                self.pending_weights = {}
+                self.pending_lang = None
+                continue
             if "[SKIP]" in out:
                 self.pending_text = combined
                 self.pending_weights = weights
@@ -949,6 +975,15 @@ def main():
     # above). Falls back to the translation backend's DEFAULT_MODEL. Read here, after
     # load_dotenv, so a value set only in .env is honored.
     model = os.environ.get("CLAUDE_MODEL") or tl_mod.DEFAULT_MODEL
+    # A backend may restrict which models it runs (translate_claude.py does).
+    # Check now, before the mic opens, so a stale CLAUDE_MODEL in .env fails
+    # with a clear message instead of a 400 at warmup.
+    supported = getattr(tl_mod, "SUPPORTED_MODELS", None)
+    if supported and model not in supported:
+        raise RuntimeError(
+            f"Translation model {model!r} is not supported by the "
+            f"{args.translator} backend. Set CLAUDE_MODEL in .env to one of: "
+            f"{', '.join(supported)} (or remove it to use {tl_mod.DEFAULT_MODEL}).")
 
     if args.device is not None:
         device_index = args.device
