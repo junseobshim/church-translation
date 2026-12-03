@@ -36,8 +36,15 @@ FATAL_CODES = {401: "unauthenticated", 402: "organization_balance_exhausted",
                403: "permission_denied"}
 NO_AUDIO_MSG = "No audio came from the selected input device. Check the device and try again."
 
+# The translation target that marks phrase boundaries, unless it is spoken in
+# the session. Chosen by test, not by list order: in 2026-12 tests on recorded
+# sermons no other pivot did better. `zh` and `ja` cut Korean into shorter
+# phrases, but blind-judged caption quality clearly dropped.
+DEFAULT_PIVOT = "af"
+
 # Every language Soniox can translate into, sorted by code
 # (docs.soniox.com/translation/supported-languages, checked 2026-12-03).
+# Only a fallback list for when DEFAULT_PIVOT is spoken.
 SONIOX_TRANSLATION_LANGS = (
     "af", "ar", "az", "be", "bg", "bn", "bs", "ca", "cs", "cy", "da", "de",
     "el", "en", "es", "et", "eu", "fa", "fi", "fr", "gl", "gu", "he", "hi",
@@ -48,15 +55,14 @@ SONIOX_TRANSLATION_LANGS = (
 
 
 def pick_pivot(spoken: list[str]) -> str:
-    """The translation target that marks phrase boundaries: the first Soniox
-    language, by code, that none of the session's languages is.
+    """The translation target that marks phrase boundaries: DEFAULT_PIVOT,
+    or if that is spoken, the first Soniox language by code that isn't.
 
     The pivot must not be spoken: speech already in the target language gets
-    no translation tokens, so it would never release a phrase. `af` comes
-    first and is the tested default. In 2026-12 tests on recorded sermons,
-    no other pivot did better: `zh` and `ja` cut Korean into shorter
-    phrases, but blind-judged caption quality clearly dropped.
+    no translation tokens, so it would never release a phrase.
     """
+    if DEFAULT_PIVOT not in spoken:
+        return DEFAULT_PIVOT
     for code in SONIOX_TRANSLATION_LANGS:
         if code not in spoken:
             return code
