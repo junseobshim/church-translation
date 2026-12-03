@@ -1306,23 +1306,56 @@
     });
   }
 
+  // ── Session-ended watch ────────────────────────────────────────────────────
+  // A session can end without Stop being pressed: the transcriber stops on an
+  // error retrying can't fix (rejected API key, out of credit, no audio from
+  // the device) or the process crashes. /api/status then reports `error`: the
+  // session's [Fatal] message, or "" if it gave none.
+  let statusInterval;
+  function startStatusWatch() {
+    statusInterval = setInterval(async () => {
+      let data;
+      try {
+        const r = await fetch('/api/status', { cache: 'no-store' });
+        if (!r.ok) return;
+        data = await r.json();
+      } catch(e) { return; }
+      // Re-check after the await: Stop may have been pressed meanwhile.
+      if (!running || data.running || data.error === null || data.error === undefined) return;
+      resetToStopped();
+      setStatus('error',
+        data.error || 'Translation stopped unexpectedly. Check the log for details.',
+        'Translation has stopped. Fix this, then press Start Translation.');
+    }, 2000);
+  }
+
+  function resetToStopped() {
+    stopTimer();
+    stopPoll();
+    clearInterval(statusInterval);
+    running = false;
+    releaseWakeLock();
+    document.getElementById('mainBtn').disabled = false;
+    document.getElementById('mainBtn').className = 'btn-main start';
+    document.getElementById('mainBtn').textContent = 'Start Translation';
+    document.getElementById('previewCard').style.display = 'none';
+    document.getElementById('linksSection').style.display = 'none';
+    document.getElementById('cacheWarning').style.display = 'none';
+    document.getElementById('sermonBtn').disabled = false;
+  }
+
   // ── Main toggle ────────────────────────────────────────────────────────────
   async function toggleSession() {
     if (running) {
-      // Stop
+      // Stop. Stop watching first, so the session ending isn't reported as
+      // an unexpected stop.
+      clearInterval(statusInterval);
+      running = false;
+      document.getElementById('mainBtn').disabled = true;  // no restart mid-stop
       try {
         await fetch('/api/stop', { method: 'POST' });
       } catch(e) {}
-      stopTimer();
-      stopPoll();
-      running = false;
-      releaseWakeLock();
-      document.getElementById('mainBtn').className = 'btn-main start';
-      document.getElementById('mainBtn').textContent = 'Start Translation';
-      document.getElementById('previewCard').style.display = 'none';
-      document.getElementById('linksSection').style.display = 'none';
-      document.getElementById('cacheWarning').style.display = 'none';
-      document.getElementById('sermonBtn').disabled = false;
+      resetToStopped();
       setStatus('ready', 'Session stopped', 'Close tab when done');
       return;
     }
@@ -1371,6 +1404,7 @@
       buildLinks();
       startTimer();
       startPoll();
+      startStatusWatch();
       document.getElementById('cacheWarning').style.display = 'none';
       checkCacheStatus();
       const targetNames = [...targets].map(t => ({en:'English',ko:'Korean',es:'Spanish'}[t])).join(' + ');

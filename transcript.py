@@ -79,7 +79,8 @@ class SrtTranscript:
     def add_tokens(self, tokens: list[dict]) -> None:
         """tokens: one phrase's Soniox spoken tokens, carrying wall-clock
         `abs_start_ms` / `abs_end_ms` (epoch ms) added by the transcriber,
-        because Soniox's own start_ms/end_ms restart at 0 on every reconnect."""
+        because Soniox's own start_ms/end_ms restart at 0 on every new stream.
+        (One stream can outlive connection drops, since the SDK continues it.)"""
         first = True
         for tok in tokens:
             piece = tok["text"]

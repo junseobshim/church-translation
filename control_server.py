@@ -172,12 +172,24 @@ def build_command(payload: dict, outline_path: Optional[str]) -> list[str]:
     return cmd
 
 
+FATAL_PREFIX = "[Fatal] "
+
+
 def stream_output(proc: subprocess.Popen):
-    """Stream subprocess stdout/stderr to this process's terminal."""
+    """Stream subprocess stdout/stderr to this process's terminal.
+
+    A `[Fatal] ...` line (a session stopping on an error retrying can't fix,
+    e.g. a rejected API key) is also kept on the process as `fatal_message`,
+    for /api/status to show in the panel."""
+    proc.fatal_message = None
+
     def _stream(pipe):
         for line in iter(pipe.readline, b""):
+            text = line.decode("utf-8", errors="replace")
+            if text.startswith(FATAL_PREFIX):
+                proc.fatal_message = text[len(FATAL_PREFIX):].strip()
             try:
-                sys.stdout.write(line.decode("utf-8", errors="replace"))
+                sys.stdout.write(text)
                 sys.stdout.flush()
             except Exception:
                 pass
@@ -186,6 +198,7 @@ def stream_output(proc: subprocess.Popen):
     t2 = threading.Thread(target=_stream, args=(proc.stderr,), daemon=True)
     t1.start()
     t2.start()
+    proc.output_readers = (t1, t2)
 
 
 # ── HTTP Handler ───────────────────────────────────────────────────────────────
@@ -328,9 +341,19 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
 
     # ── /api/status ────────────────────────────────────────────────────────────
     def _serve_status(self):
+        """`error` is set once a session has ended on its own (not via
+        /api/stop): its `[Fatal]` message, or "" if it gave none."""
         with _session_lock:
-            running = _session_proc is not None and _session_proc.poll() is None
-        self._json(200, {"running": running})
+            proc = _session_proc
+        running = proc is not None and proc.poll() is None
+        error = None
+        if proc is not None and not running:
+            # The process can exit a moment before the readers reach its last
+            # line; they end at EOF, right after exit.
+            for t in getattr(proc, "output_readers", ()):
+                t.join(timeout=1)
+            error = getattr(proc, "fatal_message", None) or ""
+        self._json(200, {"running": running, "error": error})
 
     # ── /api/heartbeat ─────────────────────────────────────────────────────────
     def _handle_heartbeat(self):
@@ -480,7 +503,7 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         # Suppress noisy GET /api/latest and /api/heartbeat polling logs
         msg = str(args[0] if args else "")
-        if "/api/latest" not in msg and "/api/heartbeat" not in msg:
+        if not any(p in msg for p in ("/api/latest", "/api/heartbeat", "/api/status")):
             super().log_message(fmt, *args)
 
 

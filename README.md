@@ -261,8 +261,8 @@ The rolling context shows the model its own recent captions, so once a few are i
 
 The codebase splits into a shared shell plus per-backend modules:
 
-- `main.py` — shared infrastructure: audio capture, web caption server, Cloudflare tunnel (torn down on `SIGINT`/`SIGTERM` so it never outlives the session), prompt-building scaffolding, the LLM-agnostic `TranslationWorker` (queue/`[SKIP]`/rolling context), orchestration, and CLI. It loads the requested transcription and translation modules lazily via `importlib`, so a deployment using only e.g. `azure` + `gemini` backends would not pull in `websockets` or `anthropic`.
-- `transcribe_soniox.py` — Soniox transcription backend: WebSocket session, audio pump, recv/gating loop, term lists, and the `[Transcription]` print. Imports `websockets`.
+- `main.py` — shared infrastructure: audio capture, web caption server, Cloudflare tunnel (torn down on `SIGINT`/`SIGTERM` so it never outlives the session), prompt-building scaffolding, the LLM-agnostic `TranslationWorker` (queue/`[SKIP]`/rolling context), orchestration, and CLI. It loads the requested transcription and translation modules lazily via `importlib`, so a deployment using only e.g. `azure` + `gemini` backends would not pull in `soniox` or `anthropic`.
+- `transcribe_soniox.py` — Soniox transcription backend: real-time session via the `soniox` SDK (with stream reconnect), audio pump, receive/gating loop, term lists, and the `[Transcription]` print. Imports `soniox`.
 - `translate_claude.py` — Claude translation backend: per-target system prompt, cache warmup (which measures what was actually cached rather than predicting it from a token threshold), keepalive thread, and the `messages.create` translation call. Imports `anthropic`.
 - `control_server.py` — Volunteer control panel server (`http://localhost:9090`). Serves `control.html`, manages the `main.py` subprocess (stopping it — and its Cloudflare tunnel — cleanly), and shuts itself down when the browser tab closes.
 - `control.html` — Volunteer UI: device selection, source/target language picker, optional sermon outline upload (`.txt` or in-browser `.docx` conversion), start/stop controls, and live caption viewer links.
@@ -273,7 +273,7 @@ Alternative backends drop in alongside without modifying the main file beyond ex
 - `Transcriber(source, api_key)` with `run(device_index, on_phrase, stop_event)` — blocking; calls `on_phrase(text)` once per finalized phrase and prints `[Transcription] {text}` itself.
 - `Backend` with `from_outline(client, source, target, outline, model, forceable=False)` classmethod plus `warmup()`, `translate(context, latest, force=False)`, `mark_activity()`, and `start_keepalive(stop_event)` instance methods. Module-level `make_client(api_key)` factory and `DEFAULT_MODEL` constant. Optionally a `SUPPORTED_MODELS` tuple: when present, `main.py` refuses to start with any other model.
 
-`websockets` is Soniox-only and `anthropic` is Claude-only at the import level — both are still required for the default Soniox + Claude path. Once optional backends ship, `requirements.txt` may split into extras keyed by backend.
+`soniox` is Soniox-only and `anthropic` is Claude-only at the import level — both are still required for the default Soniox + Claude path. Once optional backends ship, `requirements.txt` may split into extras keyed by backend.
 
 ## Viewer settings panel
 

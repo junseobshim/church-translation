@@ -1,4 +1,4 @@
-websockets>=12.0
+soniox>=2.12,<3
 anthropic>=0.96.0,<1
 python-dotenv>=1.0.0
 sounddevice>=0.4.6
