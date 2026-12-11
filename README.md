@@ -197,7 +197,7 @@ pkill -f "cloudflared tunnel run"    # kill them (all tunnels, live and testing)
 
 Because a test session runs a *different* named tunnel, it can never steal live traffic — that isolation is the main reason the testing environment exists.
 
-This is **per-device** — it cannot clear a stale tunnel on a *different* machine. If another device is holding the shared tunnel, that machine must be cleaned (relaunch its control panel, which self-heals, or run `pkill` there). Making one device authoritative regardless of the others is a larger change (design sketches are in `docs/multi-device-streaming.md`).
+This is **per-device** — it cannot clear a stale tunnel on a *different* machine. If another device is holding the shared tunnel, that machine must be cleaned (relaunch its control panel, which self-heals, or run `pkill` there). Making one device authoritative regardless of the others is a larger change (the planned fix replaces the tunnel with a pushed relay: `docs/translation-invert-and-multi-church-support.md`).
 
 ## CLI Options
 

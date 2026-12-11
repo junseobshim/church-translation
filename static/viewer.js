@@ -252,7 +252,56 @@
       "text-shadow:" + textShadow,
       "white-space:pre-wrap",
     ].join(";");
+    // cssText above just reset line-height/padding-bottom, so re-snap on
+    // every typography change (font size stepper, family, theme), not only
+    // on load/resize. Re-pin because the content height just changed.
+    snapLinesToViewport();
+    if (pinnedToBottom) scrollToBottom();
   }
+
+  // ── Whole-line viewport fit ──────────────────────────────────────────────
+  // Line boxes are all exactly one line-height tall, so content height is
+  // always k * lh. Snap lh to a whole px that divides the available height
+  // into n rows and put the < n px remainder at the bottom: overflow is then
+  // always a whole number of rows, scrollTop (an integer in Chrome) is always
+  // a multiple of lh, and the top line sits at y = padding before AND after
+  // the screen first fills. Skipped in multi-language mode (blocks carry a
+  // 0.45em margin, so rows aren't uniform).
+  function naturalLineHeight() {
+    const v = parseFloat(lineSpacing);
+    if (!(v > 0)) return 0; // "normal" etc. — leave it alone
+    return /px\s*$/i.test(lineSpacing) ? v : v * settings.fontSize;
+  }
+
+  function snapLinesToViewport() {
+    const pad = parseFloat(padding) || 0;
+    const natural = naturalLineHeight();
+    if (multiLangMode() || !(natural > 0)) {
+      document.body.style.paddingTop = "";
+      container.style.paddingTop = pad + "px";
+      container.style.paddingBottom = pad + "px";
+      return; // applyTypography's cssText already restored line-height
+    }
+    // Top padding lives OUTSIDE the scroller so the scrollport edge clips the
+    // row that just scrolled off (otherwise its lower half/descenders paint
+    // into the container's own top padding band).
+    document.body.style.paddingTop = pad + "px";
+    container.style.paddingTop = "0px";
+    // Floor so n*lh + gap never exceeds the real (possibly fractional) height.
+    const avail = Math.floor(container.getBoundingClientRect().height - pad);
+    if (avail <= 0) return;
+    const n = Math.max(1, Math.round(avail / natural));
+    const lh = Math.floor(avail / n); // never round up: n rows must fit
+    if (!(lh > 0)) return;
+    linesDiv.style.lineHeight = lh + "px";
+    container.style.paddingBottom = "0px";
+    linesDiv.style.paddingBottom = pad + (avail - n * lh) + "px";
+  }
+
+  window.addEventListener("resize", function () {
+    snapLinesToViewport();
+    if (pinnedToBottom) scrollToBottom();
+  });
 
   function reflectPanelState() {
     fontSizeValue.textContent = settings.fontSize + "px";
