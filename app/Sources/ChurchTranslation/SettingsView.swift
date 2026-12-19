@@ -6,12 +6,32 @@ import SwiftUI
 struct SettingsView: View {
     var body: some View {
         TabView {
+            GeneralSettingsView()
+                .tabItem { Label("General", systemImage: "gearshape") }
             APIKeysSettingsView()
                 .tabItem { Label("API Keys", systemImage: "key") }
             CustomTermsSettingsView()
                 .tabItem { Label("Custom Terms", systemImage: "textformat") }
         }
-        .frame(minWidth: 520, idealWidth: 560, minHeight: 400, idealHeight: 440)
+    }
+}
+
+private struct GeneralSettingsView: View {
+    @AppStorage(AppearanceMode.key) private var appearanceModeRaw = AppearanceMode.dark.rawValue
+    @AppStorage(FontScaleStore.key) private var fontScale = 1.0
+
+    var body: some View {
+        Form {
+            Picker("Appearance", selection: $appearanceModeRaw) {
+                ForEach(AppearanceMode.allCases, id: \.rawValue) { mode in
+                    Text(mode.label).tag(mode.rawValue)
+                }
+            }
+            .pickerStyle(.segmented)
+            .font(.scaled(13, scale: fontScale))
+        }
+        .padding(20)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -22,11 +42,14 @@ private struct APIKeysSettingsView: View {
     @State private var anthropicKey: String = KeychainStore.get("ANTHROPIC_API_KEY") ?? ""
     @State private var saved = false
     @State private var importMessage: String?
+    @AppStorage(FontScaleStore.key) private var fontScale = 1.0
 
     var body: some View {
         Form {
             SecureField("Soniox API Key", text: $sonioxKey)
+                .font(.scaled(13, scale: fontScale))
             SecureField("Anthropic API Key", text: $anthropicKey)
+                .font(.scaled(13, scale: fontScale))
 
             HStack {
                 Button("Save") {
@@ -35,13 +58,14 @@ private struct APIKeysSettingsView: View {
                     saved = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { saved = false }
                 }
+                .font(.scaled(13, scale: fontScale))
                 if saved {
-                    Text("Saved").foregroundStyle(.secondary)
+                    Text("Saved").font(.scaled(13, scale: fontScale)).foregroundStyle(.secondary)
                 }
             }
 
             Text("Leave blank to keep using .env (repo checkout dev mode only).")
-                .font(.caption)
+                .font(.scaled(11, scale: fontScale))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -56,9 +80,10 @@ private struct APIKeysSettingsView: View {
                         ? "Filled \(imported) key(s) from .env — click Save above to store in Keychain."
                         : "No SONIOX_API_KEY/ANTHROPIC_API_KEY found in .env."
                 }
+                .font(.scaled(13, scale: fontScale))
                 if let importMessage {
                     Text(importMessage)
-                        .font(.caption)
+                        .font(.scaled(11, scale: fontScale))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -74,28 +99,35 @@ private struct APIKeysSettingsView: View {
 /// to UserDefaults on every change; no separate Save step, unlike API keys.
 private struct CustomTermsSettingsView: View {
     @State private var terms: [CustomTerm] = CustomTermsStore.load()
+    @AppStorage(FontScaleStore.key) private var fontScale = 1.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Extra names or terms that shouldn't be translated literally — ministries, staff, buildings. Leave a language blank to translate it naturally there.")
-                .font(.caption)
+                .font(.scaled(11, scale: fontScale))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            // Fixed (not scaled) column width: this is a deliberate uniform
+            // table, not prose — TextField truncates/scrolls internally
+            // rather than wrapping, so it doesn't break the way a fixed-width
+            // Text label did. Headers get no frame at all, just the same
+            // width via .frame below them, close enough for a table that
+            // doesn't need pixel-perfect header/cell alignment.
             HStack {
                 Text("Korean").frame(width: 120, alignment: .leading)
                 Text("English").frame(width: 120, alignment: .leading)
                 Text("Spanish").frame(width: 120, alignment: .leading)
             }
-            .font(.caption.bold())
+            .font(.scaled(11, weight: .bold, scale: fontScale))
 
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach($terms) { $term in
                         HStack {
-                            TextField("", text: $term.ko).frame(width: 120)
-                            TextField("", text: $term.en).frame(width: 120)
-                            TextField("", text: $term.es).frame(width: 120)
+                            TextField("", text: $term.ko).font(.scaled(13, scale: fontScale)).frame(width: 120)
+                            TextField("", text: $term.en).font(.scaled(13, scale: fontScale)).frame(width: 120)
+                            TextField("", text: $term.es).font(.scaled(13, scale: fontScale)).frame(width: 120)
                             Button(action: { remove(term) }) {
                                 Image(systemName: "trash")
                             }
@@ -114,6 +146,7 @@ private struct CustomTermsSettingsView: View {
             Button("Add Term") {
                 terms.append(CustomTerm())
             }
+            .font(.scaled(13, scale: fontScale))
         }
         .padding(20)
         .onChange(of: terms) { _, newValue in

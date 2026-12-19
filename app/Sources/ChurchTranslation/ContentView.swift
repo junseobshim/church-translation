@@ -17,6 +17,10 @@ struct ContentView: View {
 
     private static let langNames = ["ko": "Korean", "en": "English", "es": "Spanish"]
     private static let captionURL = "http://localhost:8080"
+    // Cmd+Shift+=/Cmd+Shift+- (see ChurchTranslationApp's .commands) adjust
+    // this; Text below reads it via Font.scaled(_:scale:) instead of relying
+    // on dynamicTypeSize, which macOS's system controls mostly ignore.
+    @AppStorage(FontScaleStore.key) private var fontScale = 1.0
 
     var body: some View {
         TabView {
@@ -25,7 +29,6 @@ struct ContentView: View {
             logPanel
                 .tabItem { Label("Log", systemImage: "terminal") }
         }
-        .frame(minWidth: 600)
         .navigationTitle("Church Translation Control Panel")
         .task {
             await loadDevices()
@@ -33,23 +36,41 @@ struct ContentView: View {
         }
     }
 
+    // List + Section: each setting is a row, grouped under a headline —
+    // matches how System Settings panes are built, and gives rows that can
+    // reflow on their own (see settingsRow) rather than one big VStack.
+    // Section's own header style is small/muted by design, so headlineLabel
+    // below overrides it to read as an actual heading.
     private var controlPanel: some View {
-        // ScrollView instead of a bare VStack: pins content to the top (no more
-        // vertical centering when the window is taller than the content) and,
-        // if content ever exceeds the window's height (e.g. a large crash
-        // message), makes it scrollable instead of clipped.
-        ScrollView {
+        VStack(spacing: 0) {
+            List {
+                Section {
+                    settingsRow("Source") { sourcePicker }
+                    settingsRow("Targets") { targetPicker }
+                    settingsRow("Device") { devicePicker }
+                } header: {
+                    headlineLabel("Session")
+                }
+
+                Section {
+                    settingsRow("Outline") { outlinePicker }
+                } header: {
+                    headlineLabel("Sermon Outline")
+                }
+
+                Section {
+                    settingsRow("Tunnel") { tunnelPicker }
+                } header: {
+                    headlineLabel("Sharing")
+                }
+            }
+            .listStyle(.inset)
+            .scrollContentBackground(.visible)
+
+            Divider()
+
             VStack(alignment: .leading, spacing: 12) {
-                Text("Church Translation Control Panel")
-                    .font(.headline)
-
-                sourcePicker
-                targetPicker
-                devicePicker
-                outlinePicker
-                tunnelPicker
-
-                HStack {
+                HStack(spacing: 12) {
                     Button(isRunning ? "Stop" : "Start") {
                         if isRunning {
                             session.stop()
@@ -59,24 +80,61 @@ struct ContentView: View {
                                          device: device, outlinePath: outlineTempPath, tunnel: selectedTunnel)
                         }
                     }
+                    .font(.scaled(13, weight: .semibold, scale: fontScale))
+                    .buttonStyle(.borderedProminent)
+                    .tint(isRunning ? .red : .accentColor)
+                    .controlSize(.large)
                     .disabled(languages.targets.isEmpty)
+
+                    statusLine
                 }
 
-                statusLine
                 if isRunning {
                     linksView
                 }
             }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
         }
-        .scrollIndicators(.visible)
+        .frame(minWidth: 480, minHeight: 360)
+    }
+
+    // Overrides List's default (small, muted, faintly-capitalized) section
+    // header style — the ask was for these to read as real headlines, not
+    // the System Settings sidebar-style label List gives headers for free.
+    private func headlineLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.scaled(17, weight: .bold, scale: fontScale))
+            .foregroundStyle(.primary)
+            .textCase(nil)
+            .padding(.bottom, 2)
+    }
+
+    // The reflow the resize behavior needed: at normal window widths the
+    // label sits beside its control on one line; once the window gets too
+    // narrow for that, ViewThatFits drops to the label stacked above the
+    // control instead of letting either one wrap its text mid-word. The
+    // HStack uses .center (not .firstTextBaseline) so the label and control
+    // line up on the row's vertical center — matters when the control (e.g.
+    // a .large Picker) is taller than the label's own text line.
+    @ViewBuilder
+    private func settingsRow(_ label: String, @ViewBuilder content: () -> some View) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 12) {
+                rowLabel(label + ":")
+                content()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                rowLabel(label + ":")
+                content()
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var logPanel: some View {
         ScrollView {
             Text(session.log)
-                .font(.system(.body, design: .monospaced))
+                .font(.scaled(13, design: .monospaced, scale: fontScale))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
                 .padding(8)
@@ -109,50 +167,86 @@ struct ContentView: View {
         isLoadingTunnels = false
     }
 
+    // No fixed/scaled width: each label just sizes to its own text. Labels
+    // of different lengths ("Source:" vs "Targets:") won't right-align into
+    // a perfect column — that's a deliberate tradeoff. Every attempt to force
+    // that alignment (Grid, matched fixed widths) fought the layout system
+    // and broke at some combination of label length and text scale.
+    private func rowLabel(_ text: String) -> some View {
+        Text(text).font(.scaled(13, scale: fontScale))
+    }
+
+    // Device/Tunnel are NSPopUpButton-backed (Picker's .menu style, the
+    // default on macOS): the bezel's height comes from .controlSize, not
+    // from the label font, and does not grow past it. Scaling their label
+    // text by the full fontScale (up to 2.2x) overflows that fixed bezel —
+    // the segmented Source picker doesn't have this problem because its
+    // bezel does flex with content, but popup buttons don't. Capped here so
+    // these two rows stay legible instead of spilling out of their control
+    // at high text-size settings.
+    private var popUpFontScale: Double { min(fontScale, 1.3) }
+
     private var devicePicker: some View {
         HStack {
-            Text("Device:").frame(width: 70, alignment: .leading)
             Picker("", selection: $selectedDeviceIndex) {
-                Text("System Default").tag(Int?.none)
+                Text("System Default").font(.scaled(13, scale: popUpFontScale)).tag(Int?.none)
                 ForEach(devices) { device in
-                    Text(device.name).tag(Int?.some(device.index))
+                    Text(device.name).font(.scaled(13, scale: popUpFontScale)).tag(Int?.some(device.index))
                 }
             }
-            .frame(maxWidth: 300)
+            .labelsHidden()
+            .controlSize(.large)
+            // Capped rather than filling the window edge-to-edge — a popup
+            // button this wide reads as a text field, not a control, and no
+            // device name needs that much room.
+            .frame(maxWidth: 360)
             .disabled(isRunning || isLoadingDevices)
 
             Button(action: { Task { await loadDevices() } }) {
                 Image(systemName: "arrow.clockwise")
             }
+            .buttonStyle(.borderless)
             .disabled(isRunning || isLoadingDevices)
         }
     }
 
     private var sourcePicker: some View {
         HStack {
-            Text("Source:").frame(width: 70, alignment: .leading)
             Picker("", selection: Binding(
                 get: { languages.source },
                 set: { languages.selectSource($0) }
             )) {
                 ForEach(LanguageSelection.sources, id: \.self) { lang in
-                    Text(lang == "multi" ? "Multi (ko+en+es)" : (Self.langNames[lang] ?? lang)).tag(lang)
+                    Text(lang == "multi" ? "Multi (ko+en+es)" : (Self.langNames[lang] ?? lang))
+                        .font(.scaled(13, scale: fontScale))
+                        .tag(lang)
                 }
             }
+            .labelsHidden()
             .pickerStyle(.segmented)
+            // A segmented control that stretches edge-to-edge reads as a
+            // progress/status bar, not a set of four choices — HIG examples
+            // size segmented controls to their content.
+            .fixedSize()
             .disabled(isRunning)
         }
     }
 
+    // Checkboxes, not button-style toggles: HIG recommends checkboxes for
+    // "select any combination" (the three targets are independent), and
+    // reserves the solid-fill button look for mutually-exclusive choices —
+    // which is also what sourcePicker's segmented control already is, so the
+    // two rows no longer look like variations of the same control.
     private var targetPicker: some View {
-        HStack {
-            Text("Targets:").frame(width: 70, alignment: .leading)
+        HStack(spacing: 16) {
             ForEach(LanguageSelection.allTargets, id: \.self) { lang in
-                Toggle(Self.langNames[lang] ?? lang, isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { languages.targets.contains(lang) },
                     set: { _ in languages.toggleTarget(lang) }
-                ))
-                .toggleStyle(.button)
+                )) {
+                    Text(Self.langNames[lang] ?? lang).font(.scaled(13, scale: fontScale))
+                }
+                .toggleStyle(.checkbox)
                 .disabled(isRunning || languages.isTargetLocked || !languages.targetAllowed(lang))
             }
         }
@@ -163,26 +257,50 @@ struct ContentView: View {
         return false
     }
 
+    // A status dot + label reads at a glance (idle/running/failed) the way
+    // menu-bar and System Settings status rows do, rather than relying on
+    // text color alone to carry the meaning.
+    private func statusDot(_ color: Color) -> some View {
+        Circle().fill(color).frame(width: 8, height: 8)
+    }
+
     @ViewBuilder
     private var statusLine: some View {
         switch session.state {
         case .idle:
-            Text("Idle").foregroundStyle(.secondary)
+            Label {
+                Text("Idle").font(.scaled(13, scale: fontScale)).foregroundStyle(.secondary)
+            } icon: {
+                statusDot(.secondary)
+            }
         case .running(let pid):
             if let startedAt = session.startedAt {
                 TimelineView(.periodic(from: startedAt, by: 1)) { context in
-                    Text("Running (pid \(pid)) — \(elapsed(since: startedAt, to: context.date))")
-                        .foregroundStyle(.green)
+                    Label {
+                        Text("Running (pid \(pid)) — \(elapsed(since: startedAt, to: context.date))")
+                            .font(.scaled(13, scale: fontScale))
+                    } icon: {
+                        statusDot(.green)
+                    }
                 }
             } else {
-                Text("Running (pid \(pid))").foregroundStyle(.green)
+                Label {
+                    Text("Running (pid \(pid))").font(.scaled(13, scale: fontScale))
+                } icon: {
+                    statusDot(.green)
+                }
             }
         case .failed(let message):
-            Text(message)
-                .foregroundStyle(.red)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+            Label {
+                Text(message)
+                    .font(.scaled(13, scale: fontScale))
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: 500, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            } icon: {
+                statusDot(.red)
+            }
         }
     }
 
@@ -203,47 +321,53 @@ struct ContentView: View {
     private func linkBlock(url: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(url)
-                .font(.system(.body, design: .monospaced))
+                .font(.scaled(13, design: .monospaced, scale: fontScale))
             Button("Copy Link") {
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
                 pasteboard.setString(url, forType: .string)
             }
+            .font(.scaled(13, scale: fontScale))
         }
     }
 
     private var tunnelPicker: some View {
         HStack {
-            Text("Tunnel:").frame(width: 70, alignment: .leading)
             Picker("", selection: $selectedTunnel) {
-                Text("Off (local only)").tag(String?.none)
+                Text("Off (local only)").font(.scaled(13, scale: popUpFontScale)).tag(String?.none)
                 ForEach(tunnels) { t in
-                    Text(t.name).tag(String?.some(t.name))
+                    Text(t.name).font(.scaled(13, scale: popUpFontScale)).tag(String?.some(t.name))
                 }
             }
-            .frame(maxWidth: 260)
+            .labelsHidden()
+            .controlSize(.large)
+            .frame(maxWidth: 360)
             .disabled(isRunning || isLoadingTunnels)
 
             Button(action: { Task { await loadTunnels() } }) {
                 Image(systemName: "arrow.clockwise")
             }
+            .buttonStyle(.borderless)
             .disabled(isRunning || isLoadingTunnels)
 
             if tunnels.isEmpty, !isLoadingTunnels {
                 Text("No runnable tunnels found on this Mac")
-                    .font(.caption)
+                    .font(.scaled(11, scale: fontScale))
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     private var outlinePicker: some View {
         HStack {
-            Text("Outline:").frame(width: 70, alignment: .leading)
             Button(outlineFileName ?? "Choose .txt or .docx…") {
                 showOutlineImporter = true
             }
+            // List rows default a plain Button to a borderless/plain look on
+            // macOS, which is what made this read as inert text rather than
+            // a clickable control — .bordered restores the visible bezel.
+            .buttonStyle(.bordered)
+            .font(.scaled(13, scale: fontScale))
             .disabled(isRunning)
             if outlineFileName != nil {
                 Button(action: clearOutline) {
@@ -255,8 +379,7 @@ struct ContentView: View {
             if let outlineError {
                 Text(outlineError)
                     .foregroundStyle(.red)
-                    .font(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.scaled(11, scale: fontScale))
             }
         }
         .fileImporter(
