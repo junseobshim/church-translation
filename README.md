@@ -1,6 +1,6 @@
 # Live Church Sermon Translation
 
-_Last updated: September 9, 2026_
+_Last updated: December 18, 2026_
 
 Real-time sermon translation using [Soniox](https://soniox.com/) real-time STT and [Claude](https://anthropic.com/) for translation, with a built-in web display for ProPresenter or any browser. Supports Korean, English, and Spanish — in any source/target combination, including multilingual (ko+en+es) sermons. Each translation target runs on its own parallel worker, so one Korean phrase can be translated into English and Spanish simultaneously on separate URLs.
 
@@ -57,6 +57,22 @@ To set it up:
 From the control panel at `http://localhost:9090`, volunteers can select the audio device, source/target languages, optionally upload a sermon outline, and start/stop the translation session.
 
 > **Logs:** When launched via the `.app`, `launcher.sh` sends all output to **`/tmp/rc_translation.<username>.log`** (per-user, so two macOS accounts on the same Mac don't collide) — both the control server and the translation session (`main.py`) write there. Note two things: the file is **truncated on every launch** (each run overwrites the last), and `/tmp` is cleared on reboot. So if a session fails (e.g. a "Failed to fetch" error when clicking Start), copy the log *before* relaunching: `cp /tmp/rc_translation.$USER.log ~/Desktop/`. When you instead run `control_server.py` or `main.py` by hand in a terminal, output goes to that terminal, not the file.
+
+### Native macOS App
+
+A native SwiftUI alternative to the browser control panel lives in `app/`. Same underlying session (`main.py`), same ports — just a Mac app instead of a browser tab, with the device/language/outline/tunnel controls, a live log tab, a menu-bar extra, and Settings (Cmd+,) for API keys, custom terms, text size, and light/dark appearance.
+
+To build and run it:
+
+```bash
+cd app
+bash build/make_app_bundle.sh release   # or "debug" while iterating
+open "build/Church Translation.app"
+```
+
+That assembles a proper signed `.app` bundle (Info.plist, bundled Python runtime, ad-hoc codesigned) rather than a bare executable — macOS needs that stable bundle identity to keep microphone permission granted across rebuilds. `app/build/make_dmg.sh` wraps the same `.app` into a `.dmg` for handing to another volunteer's machine.
+
+> **Don't run both at once.** The native app and the browser control panel both ultimately start `main.py` on the same caption port (`8080` by default) — running one while the other is already mid-session will just fail to bind the port, not merge or coexist. Pick one per machine per service.
 
 ## Web Display
 

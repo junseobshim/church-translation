@@ -71,9 +71,8 @@ def pick_pivot(spoken: list[str]) -> str:
 
 # ── Soniox Config ─────────────────────────────────────────────────────────────
 
-TERMS_KO = ["하나님", "예수님", "성령", "아멘", "목사님", "집사님", "장로님", "권사님", "전도사님",
-            "그루터기 교회"]
-TERMS_EN = ["God", "Jesus", "Holy Spirit", "amen", "Pastor", "Remnant Church"]
+TERMS_KO = ["하나님", "예수님", "성령", "아멘", "목사님", "집사님", "장로님", "권사님", "전도사님"]
+TERMS_EN = ["God", "Jesus", "Holy Spirit", "amen", "Pastor"]
 TERMS_ES = ["Dios", "Jesús", "Cristo", "Espíritu Santo", "amén", "Pastor", "hermano", "hermana", "iglesia"]
 
 SOURCE_TERMS = {
