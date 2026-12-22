@@ -24,7 +24,7 @@ threading.excepthook = lambda args: None
 import sounddevice as sd
 from dotenv import load_dotenv
 
-from transcript import SrtTranscript
+from transcript import SrtTranscript, TRANSCRIPTS_DIR
 
 
 # ── Audio constants ───────────────────────────────────────────────────────────
@@ -837,7 +837,8 @@ def _record_cache_status(workers: list["TranslationWorker"]) -> None:
 
 def run_session(api_key: str, device_index: int, anthropic_api_key: str,
                 source: str, targets: list[str], outline: Optional[str],
-                transcriber_cls, backend_cls, make_client_fn, model: str) -> None:
+                transcriber_cls, backend_cls, make_client_fn, model: str,
+                transcripts_dir: str = TRANSCRIPTS_DIR) -> None:
     client = make_client_fn(anthropic_api_key)
     stop_event = threading.Event()
 
@@ -869,8 +870,8 @@ def run_session(api_key: str, device_index: int, anthropic_api_key: str,
         for w in workers:
             w.enqueue(spoken, text)
 
-    # Source-language speech only, as SRT, in transcripts/<session start>.srt.
-    transcript = SrtTranscript()
+    # Source-language speech only, as SRT, in <transcripts_dir>/<session start>.srt.
+    transcript = SrtTranscript(transcripts_dir)
     print(f"Transcript: {transcript.path}")
 
     transcriber = transcriber_cls(source=source, api_key=api_key)
@@ -948,6 +949,9 @@ def main():
                              "Enables per-target prompt caching when the combined "
                              "system prompt is long enough for the model to "
                              "cache it.")
+    parser.add_argument("--transcripts-dir", type=str, default=TRANSCRIPTS_DIR,
+                        help="Folder to save the session's SRT transcript in "
+                             "(default: transcripts/ next to main.py).")
     parser.add_argument("--transcriber", choices=["soniox"], default="soniox",
                         help="Transcription backend (default: soniox). "
                              "Loads transcribe_<name>.py at startup.")
@@ -1048,7 +1052,8 @@ def main():
         run_session(api_key, device_index, anthropic_api_key,
                     source=args.source, targets=targets, outline=outline_text,
                     transcriber_cls=tx_mod.Transcriber, backend_cls=tl_mod.Backend,
-                    make_client_fn=tl_mod.make_client, model=model)
+                    make_client_fn=tl_mod.make_client, model=model,
+                    transcripts_dir=args.transcripts_dir)
     finally:
         if tunnel_proc:
             tunnel_proc.terminate()

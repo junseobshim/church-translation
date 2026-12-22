@@ -118,7 +118,7 @@ final class SessionController {
         """
         let proc = Process()
         proc.executableURL = python
-        proc.arguments = ["-c", script]
+        proc.arguments = ["-B", "-c", script]
         let outPipe = Pipe()
         proc.standardOutput = outPipe
         proc.standardError = Pipe() // discard PortAudio init noise
@@ -148,7 +148,7 @@ final class SessionController {
         """
         let proc = Process()
         proc.executableURL = python
-        proc.arguments = ["-c", script, url.path]
+        proc.arguments = ["-B", "-c", script, url.path]
         let outPipe = Pipe()
         proc.standardOutput = outPipe
         proc.standardError = Pipe()
@@ -297,7 +297,10 @@ final class SessionController {
 
         let proc = Process()
         proc.executableURL = python
-        var args = [mainPy.path, "--source", source, "--target", target]
+        // -B here and on the one-shots above: never write .pyc files, which
+        // would land inside the signed .app and invalidate its signature.
+        // make_app_bundle.sh precompiles them instead.
+        var args = ["-B", mainPy.path, "--source", source, "--target", target]
         if let tunnel, !tunnel.isEmpty {
             args += ["--tunnel", tunnel]
         } else {
@@ -309,6 +312,12 @@ final class SessionController {
         if let outlinePath, !outlinePath.isEmpty {
             args += ["--outline", outlinePath]
         }
+        // Never inside the .app: files added there break its signature and
+        // vanish when the app is replaced. main.py creates the folder.
+        // sermon_upload.py reads it too (APP_TRANSCRIPTS_DIR in transcript.py).
+        let transcriptsDir = URL.applicationSupportDirectory
+            .appendingPathComponent("Church Translation/Transcripts")
+        args += ["--transcripts-dir", transcriptsDir.path]
         proc.arguments = args
         proc.currentDirectoryURL = mainPy.deletingLastPathComponent()
 

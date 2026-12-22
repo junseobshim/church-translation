@@ -1,8 +1,8 @@
 """Per-session SRT transcript of the source-language speech.
 
 Plain spoken text only — no language tags, no translations. One file per
-session in transcripts/, named after the session's start time, so cue times
-are offsets from that moment. To line the file up with a recording (e.g. the
+session in transcripts/ (APP_TRANSCRIPTS_DIR for the native app), named after
+the session's start time, so cue times are offsets from that moment. To line the file up with a recording (e.g. the
 YouTube stream, which starts at a different moment), shift every cue by a
 constant offset in any subtitle editor.
 """
@@ -14,6 +14,11 @@ from datetime import datetime
 from typing import Optional
 
 TRANSCRIPTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "transcripts")
+# Where the native app has main.py save (--transcripts-dir, set in
+# SessionController.swift; keep the two in step). Not inside the .app, where
+# files would break its signature and be lost when the app is replaced.
+APP_TRANSCRIPTS_DIR = os.path.expanduser(
+    "~/Library/Application Support/Church Translation/Transcripts")
 
 # Cue boundaries follow the sentence, not the transcriber's phrases: Soniox's
 # phrase gate often fires mid-sentence, and ending a cue there leaves sub-second
@@ -51,7 +56,7 @@ def _srt_time(ms: int) -> str:
 
 
 class SrtTranscript:
-    """Appends cues to transcripts/<start datetime>.srt as speech is finalized.
+    """Appends cues to <directory>/<start datetime>.srt as speech is finalized.
 
     The file is created on the first cue, so a session with no speech leaves
     nothing behind. A closed cue is written once the next word arrives (its

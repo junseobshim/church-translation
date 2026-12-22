@@ -36,36 +36,33 @@ struct ContentView: View {
         }
     }
 
-    // List + Section: each setting is a row, grouped under a headline —
-    // matches how System Settings panes are built, and gives rows that can
-    // reflow on their own (see settingsRow) rather than one big VStack.
-    // Section's own header style is small/muted by design, so headlineLabel
-    // below overrides it to read as an actual heading.
+    // Plain stacks in a ScrollView, deliberately not a List: List is backed by
+    // NSTableView, and a segmented Picker inside its rows can hang the app for
+    // good. Updating the control makes AppKit look up its accessibility
+    // position among the table's cells, which re-enters the SwiftUI update
+    // already in progress (seen on macOS 27.2, seconds after Start).
     private var controlPanel: some View {
         VStack(spacing: 0) {
-            List {
-                Section {
-                    settingsRow("Source") { sourcePicker }
-                    settingsRow("Targets") { targetPicker }
-                    settingsRow("Device") { devicePicker }
-                } header: {
-                    headlineLabel("Session")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    settingsSection("Session") {
+                        settingsRow("Source") { sourcePicker }
+                        Divider()
+                        settingsRow("Targets") { targetPicker }
+                        Divider()
+                        settingsRow("Device") { devicePicker }
+                    }
+                    settingsSection("Sermon Outline") {
+                        settingsRow("Outline") { outlinePicker }
+                    }
+                    settingsSection("Sharing") {
+                        settingsRow("Tunnel") { tunnelPicker }
+                    }
                 }
-
-                Section {
-                    settingsRow("Outline") { outlinePicker }
-                } header: {
-                    headlineLabel("Sermon Outline")
-                }
-
-                Section {
-                    settingsRow("Tunnel") { tunnelPicker }
-                } header: {
-                    headlineLabel("Sharing")
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
             }
-            .listStyle(.inset)
-            .scrollContentBackground(.visible)
+            .background(Color(nsColor: .controlBackgroundColor))
 
             Divider()
 
@@ -98,14 +95,17 @@ struct ContentView: View {
         .frame(minWidth: 480, minHeight: 360)
     }
 
-    // Overrides List's default (small, muted, faintly-capitalized) section
-    // header style — the ask was for these to read as real headlines, not
-    // the System Settings sidebar-style label List gives headers for free.
+    private func settingsSection(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            headlineLabel(title)
+            rows()
+        }
+    }
+
     private func headlineLabel(_ text: String) -> some View {
         Text(text)
             .font(.scaled(17, weight: .bold, scale: fontScale))
             .foregroundStyle(.primary)
-            .textCase(nil)
             .padding(.bottom, 2)
     }
 

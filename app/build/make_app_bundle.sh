@@ -16,10 +16,10 @@ APP_NAME="Church Translation"
 BUNDLE="$APP_DIR/build/$APP_NAME.app"
 EXECUTABLE="$APP_DIR/.build/$CONFIG/ChurchTranslation"
 
-if [ ! -x "$EXECUTABLE" ]; then
-    echo "[make_app_bundle] Building ($CONFIG)..."
-    (cd "$APP_DIR" && swift build -c "$CONFIG")
-fi
+# Always build: it's incremental, and skipping it when a binary already exists
+# would silently package stale Swift code.
+echo "[make_app_bundle] Building ($CONFIG)..."
+(cd "$APP_DIR" && swift build -c "$CONFIG")
 
 echo "[make_app_bundle] Assembling $BUNDLE..."
 rm -rf "$BUNDLE"
@@ -34,6 +34,18 @@ fi
 if [ -d "$APP_DIR/Resources/app" ]; then
     echo "[make_app_bundle] Including staged app sources..."
     cp -R "$APP_DIR/Resources/app" "$BUNDLE/Contents/Resources/app"
+fi
+
+# Ship the .pyc files, compiled before signing: the app runs Python with -B so
+# it never adds files to the signed bundle. unchecked-hash because the default
+# (source mtime) goes stale when the bundle is copied.
+PY="$BUNDLE/Contents/Resources/python/bin/python3"
+if [ -x "$PY" ]; then
+    echo "[make_app_bundle] Precompiling Python..."
+    DIRS=("$BUNDLE/Contents/Resources/python/lib")
+    [ -d "$BUNDLE/Contents/Resources/app" ] && DIRS+=("$BUNDLE/Contents/Resources/app")
+    "$PY" -m compileall -q -j 0 --invalidation-mode unchecked-hash "${DIRS[@]}" \
+        || echo "[make_app_bundle] Some Python files didn't precompile (they still run)."
 fi
 
 echo "[make_app_bundle] Ad-hoc signing..."

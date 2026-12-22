@@ -7,7 +7,8 @@ control panel's "Upload sermon transcript" button or with:
     python sermon_upload.py --dry-run    # write the file, don't upload
 
 Steps:
-  1. Read every transcript main.py saved on that Sunday. There is one SRT per
+  1. Read every transcript main.py saved on that Sunday, from the repo's
+     transcripts/ and the native app's transcripts folder. There is one SRT per
      session, so a stop/restart during the service leaves several files; they
      are merged onto one wall-clock timeline using the start time in each
      file's name.
@@ -21,7 +22,7 @@ Steps:
      403 = the link is wrong or no longer valid. Uploading again under the
      same name replaces the earlier file.
   5. After a successful upload, delete transcripts (session and sermon files)
-     dated before the previous Sunday, so the folder keeps two Sundays.
+     dated before the previous Sunday, so each folder keeps two Sundays.
 """
 
 import argparse
@@ -34,13 +35,13 @@ import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 import anthropic
 from dotenv import load_dotenv
 from pydantic import BaseModel
 
-from transcript import TRANSCRIPTS_DIR, _srt_time
+from transcript import APP_TRANSCRIPTS_DIR, TRANSCRIPTS_DIR, _srt_time
 
 # The live computer has one macOS account per congregation, named like the
 # file suffix. Any other account (a developer's machine) counts as kc.
@@ -48,6 +49,10 @@ CONGREGATION_LANGUAGE = {"kc": "Korean", "ec": "English", "harvest": "Spanish"}
 DEFAULT_CONGREGATION = "kc"
 MODEL = "claude-sonnet-5-5"
 UPLOAD_URL_ENV = "SERMON_UPLOAD_URL"
+
+# Control panel / command-line sessions save in the first, the native app in the
+# second. The cut sermon is written to the first.
+DEFAULT_DIRS = (Path(TRANSCRIPTS_DIR), Path(APP_TRANSCRIPTS_DIR))
 
 KEEP_SUNDAYS = 2  # this Sunday and the one before
 
@@ -114,17 +119,19 @@ def _parse_srt(path: Path) -> list[tuple[int, int, str]]:
     return cues
 
 
-def load_day(directory: Path, day: date) -> tuple[list[Cue], list[datetime]]:
+def load_day(directories: Sequence[Path], day: date) -> tuple[list[Cue], list[datetime]]:
     """All cues from `day`'s session files, in time order, plus each session's
     start time. Cue times in a file are offsets from the session start named
     in the file (to the second, so files line up within ~1s of each other)."""
     files = []
-    for path in directory.glob(f"{day.isoformat()}_*.srt"):
-        m = _SESSION_FILE.match(path.name)
-        if m:
-            files.append((datetime.strptime(f"{m[1]} {m[2]}", "%Y-%m-%d %H-%M-%S"), path))
+    for directory in directories:
+        for path in directory.glob(f"{day.isoformat()}_*.srt"):
+            m = _SESSION_FILE.match(path.name)
+            if m:
+                files.append((datetime.strptime(f"{m[1]} {m[2]}", "%Y-%m-%d %H-%M-%S"), path))
     if not files:
-        raise SermonUploadError(f"No transcripts from Sunday {day} in {directory}.")
+        raise SermonUploadError(f"No transcripts from Sunday {day} in "
+                                f"{' or '.join(map(str, directories))}.")
     files.sort()
 
     cues: list[Cue] = []
@@ -270,14 +277,14 @@ def upload(path: Path, link: str) -> None:
         f"Upload failed (HTTP {code or 'none'}). {detail}".strip())
 
 
-def prune_old(directory: Path, day: date, dry_run: bool,
+def prune_old(directories: Sequence[Path], day: date, dry_run: bool,
               log: Callable[[str], None]) -> list[str]:
     """Delete transcripts dated before the oldest of the KEEP_SUNDAYS Sundays
     ending at `day` (anything in between, like a midweek test, is kept).
     Only names this pipeline writes are touched. Returns the names removed
     (or, on a dry run, the names that would be)."""
     cutoff = day - timedelta(weeks=KEEP_SUNDAYS - 1)
-    old = sorted(p for p in directory.iterdir()
+    old = sorted(p for d in directories if d.is_dir() for p in d.iterdir()
                  if (m := _DATED_TRANSCRIPT.match(p.name))
                  and date.fromisoformat(m[1]) < cutoff)
     removed = []
@@ -297,7 +304,7 @@ def prune_old(directory: Path, day: date, dry_run: bool,
 
 # ── Entry point shared by the CLI and the control panel ──────────────────────
 
-def run(directory: Path = Path(TRANSCRIPTS_DIR), day: Optional[date] = None,
+def run(directories: Sequence[Path] = DEFAULT_DIRS, day: Optional[date] = None,
         dry_run: bool = False, log: Callable[[str], None] = print) -> dict:
     """Do all the steps. Returns a summary for display; raises
     SermonUploadError with an operator-facing message on any stop."""
@@ -315,7 +322,7 @@ def run(directory: Path = Path(TRANSCRIPTS_DIR), day: Optional[date] = None,
 
     day = day or most_recent_sunday()
     congregation = current_congregation()
-    cues, sessions = load_day(Path(directory), day)
+    cues, sessions = load_day(directories, day)
     log(f"[Sermon] {len(cues)} captions from {len(sessions)} transcript(s) on {day} "
         f"({congregation}). Asking Claude where the sermon is…")
 
@@ -332,7 +339,8 @@ def run(directory: Path = Path(TRANSCRIPTS_DIR), day: Optional[date] = None,
     for note in notes:
         log(f"[Sermon] Note: {note}")
 
-    path = Path(directory) / f"{day.isoformat()}-{congregation}.srt"
+    directories[0].mkdir(parents=True, exist_ok=True)
+    path = directories[0] / f"{day.isoformat()}-{congregation}.srt"
     write_srt(sermon, path)
     duration = int((sermon[-1].end_ms - sermon[0].start_ms) / 1000)
     log(f"[Sermon] Wrote {path} ({len(sermon)} captions, "
@@ -343,7 +351,7 @@ def run(directory: Path = Path(TRANSCRIPTS_DIR), day: Optional[date] = None,
         upload(path, link)
         log(f"[Sermon] Uploaded {path.name} (201).")
 
-    removed = prune_old(Path(directory), day, dry_run, log)
+    removed = prune_old(directories, day, dry_run, log)
 
     return {
         "file": path.name,
@@ -368,15 +376,15 @@ def main():
     parser.add_argument("--date", type=date.fromisoformat, default=None,
                         help="Service date (YYYY-MM-DD). Default: the most recent "
                              "Sunday, today included.")
-    parser.add_argument("--dir", type=Path, default=Path(TRANSCRIPTS_DIR),
-                        help="Folder holding the session transcripts "
-                             "(default: transcripts/).")
+    parser.add_argument("--dir", type=Path, default=None,
+                        help="Use only this folder of session transcripts "
+                             "(default: transcripts/ plus the native app's folder).")
     parser.add_argument("--dry-run", action="store_true",
                         help="Write the sermon file but don't upload it.")
     args = parser.parse_args()
 
     try:
-        summary = run(args.dir, args.date, args.dry_run)
+        summary = run([args.dir] if args.dir else DEFAULT_DIRS, args.date, args.dry_run)
     except SermonUploadError as e:
         sys.exit(f"[Sermon] Stopped: {e}")
     print(f"\nSermon {summary['start']}–{summary['end']} ({summary['duration']}), "
