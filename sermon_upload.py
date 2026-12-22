@@ -1,7 +1,7 @@
 """Cut the sermon out of a Sunday's transcripts and upload it.
 
-Run by the operator after the service, on the live computer — from the
-control panel's "Upload sermon transcript" button or with:
+Run by the operator after the service, on the live computer — from the native
+app's or the control panel's "Upload sermon transcript" button, or with:
 
     python sermon_upload.py              # most recent Sunday (today if Sunday)
     python sermon_upload.py --dry-run    # write the file, don't upload
@@ -15,10 +15,12 @@ Steps:
   2. Ask Claude where the sermon starts and ends across all of them. Stop if
      it can't point to both clearly.
   3. Write that stretch as transcripts/<date>-<congregation>.srt (kc, ec or
-     harvest, from the macOS account it runs under), timed from the
+     harvest, from the macOS account it runs under; the native app passes
+     --dir, so there it goes in the app's transcripts folder), timed from the
      preacher's first words. Gaps (silence, a restart) keep their real length,
      so the file still lines up with a recording after one constant shift.
-  4. Upload it with curl to the link in SERMON_UPLOAD_URL (.env). 201 = stored,
+  4. Upload it with curl to the link in SERMON_UPLOAD_URL (.env, or
+     the native app's Settings). 201 = stored,
      403 = the link is wrong or no longer valid. Uploading again under the
      same name replaces the earlier file.
   5. After a successful upload, delete transcripts (session and sermon files)
@@ -27,6 +29,7 @@ Steps:
 
 import argparse
 import getpass
+import json
 import os
 import re
 import shutil
@@ -49,6 +52,8 @@ CONGREGATION_LANGUAGE = {"kc": "Korean", "ec": "English", "harvest": "Spanish"}
 DEFAULT_CONGREGATION = "kc"
 MODEL = "claude-sonnet-5-5"
 UPLOAD_URL_ENV = "SERMON_UPLOAD_URL"
+# Where the operator fixes a missing or bad key/link, for error messages.
+SETTINGS_HINT = "the app's Settings → API Keys (or .env)"
 
 # Control panel / command-line sessions save in the first, the native app in the
 # second. The cut sermon is written to the first.
@@ -271,7 +276,7 @@ def upload(path: Path, link: str) -> None:
     if code == "403":
         raise SermonUploadError(
             "Upload refused (403): the upload link is wrong or no longer valid. "
-            f"Check {UPLOAD_URL_ENV} in .env, or ask for a new link.")
+            f"Check the sermon upload link in {SETTINGS_HINT}, or ask for a new link.")
     detail = (body.strip() or result.stderr.strip())[:300]
     raise SermonUploadError(
         f"Upload failed (HTTP {code or 'none'}). {detail}".strip())
@@ -312,12 +317,12 @@ def run(directories: Sequence[Path] = DEFAULT_DIRS, day: Optional[date] = None,
     load_dotenv(Path(__file__).with_name(".env"), override=True)
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
-        raise SermonUploadError("Missing ANTHROPIC_API_KEY in .env.")
+        raise SermonUploadError(f"Missing the Anthropic API key. Add it in {SETTINGS_HINT}.")
     link = os.environ.get(UPLOAD_URL_ENV, "").strip()
     if not link:
         if not dry_run:
-            raise SermonUploadError(f"Missing {UPLOAD_URL_ENV} in .env.")
-        log(f"[Sermon] Warning: {UPLOAD_URL_ENV} isn't set in .env; a real run "
+            raise SermonUploadError(f"Missing the sermon upload link. Add it in {SETTINGS_HINT}.")
+        log(f"[Sermon] Warning: {UPLOAD_URL_ENV} isn't set; a real run "
             f"would stop here.")
 
     day = day or most_recent_sunday()
@@ -381,10 +386,29 @@ def main():
                              "(default: transcripts/ plus the native app's folder).")
     parser.add_argument("--dry-run", action="store_true",
                         help="Write the sermon file but don't upload it.")
+    parser.add_argument("--json", action="store_true",
+                        help="Print only the result to stdout, as JSON (an \"error\" "
+                             "key on failure), and progress to stderr. Used by the "
+                             "native app (SessionController.swift).")
     args = parser.parse_args()
+    directories = [args.dir] if args.dir else DEFAULT_DIRS
+
+    if args.json:
+        def log(message: str) -> None:
+            print(message, file=sys.stderr, flush=True)
+        try:
+            result = run(directories, args.date, args.dry_run, log)
+        except SermonUploadError as e:
+            log(f"[Sermon] Stopped: {e}")
+            result = {"error": str(e)}
+        except Exception as e:
+            log(f"[Sermon] Unexpected error: {e!r}")
+            result = {"error": f"Unexpected error: {e}"}
+        print(json.dumps(result))
+        sys.exit(1 if "error" in result else 0)
 
     try:
-        summary = run([args.dir] if args.dir else DEFAULT_DIRS, args.date, args.dry_run)
+        summary = run(directories, args.date, args.dry_run)
     except SermonUploadError as e:
         sys.exit(f"[Sermon] Stopped: {e}")
     print(f"\nSermon {summary['start']}–{summary['end']} ({summary['duration']}), "

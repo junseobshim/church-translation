@@ -60,7 +60,7 @@ From the control panel at `http://localhost:9090`, volunteers can select the aud
 
 ### Native macOS App
 
-A native SwiftUI alternative to the browser control panel lives in `app/`. Same underlying session (`main.py`), same ports — just a Mac app instead of a browser tab, with the device/language/outline/tunnel controls, a live log tab, a menu-bar extra, and Settings (Cmd+,) for API keys, custom terms, text size, and light/dark appearance.
+A native SwiftUI alternative to the browser control panel lives in `app/`. Same underlying session (`main.py`), same ports — just a Mac app instead of a browser tab, with the device/language/outline/tunnel controls, a sermon transcript upload for after the service, a live log tab, a menu-bar extra, and Settings (Cmd+,) for API keys, the sermon upload link, custom terms, text size, and light/dark appearance.
 
 To build and run it:
 

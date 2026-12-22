@@ -71,7 +71,7 @@ find "$PYTHON_DIR" -name "*.pyc" -delete
 
 echo "[stage_python] Copying app sources..."
 mkdir -p "$APP_SRC_DIR"
-cp "$REPO_ROOT/main.py" "$REPO_ROOT/transcribe_soniox.py" "$REPO_ROOT/translate_claude.py" "$REPO_ROOT/transcript.py" "$APP_SRC_DIR/"
+cp "$REPO_ROOT/main.py" "$REPO_ROOT/transcribe_soniox.py" "$REPO_ROOT/translate_claude.py" "$REPO_ROOT/transcript.py" "$REPO_ROOT/sermon_upload.py" "$APP_SRC_DIR/"
 rm -rf "$APP_SRC_DIR/static"
 cp -r "$REPO_ROOT/static" "$APP_SRC_DIR/"
 [ -f "$REPO_ROOT/tunnels.json" ] && cp "$REPO_ROOT/tunnels.json" "$APP_SRC_DIR/"

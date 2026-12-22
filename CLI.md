@@ -43,7 +43,7 @@ python main.py --outline path/to/sermon.txt
 
 ## Uploading the sermon transcript
 
-After a Sunday service, on the live computer (the control panel's **Upload sermon transcript** button does the same):
+After a Sunday service, on the live computer (the **Upload sermon transcript** button in the native app and in the control panel does the same):
 
 ```bash
 python sermon_upload.py              # most recent Sunday, today included
@@ -54,7 +54,7 @@ It reads every transcript saved that Sunday in `transcripts/` and in the native 
 
 The congregation comes from the macOS account it runs under: `kc`, `ec` or `harvest` (Korean, English, Harvest Spanish) when the username is one of those (ignoring case), otherwise `kc`. It names the file and tells Claude the service language.
 
-`--date YYYY-MM-DD` picks another service day and `--dir PATH` uses only that transcripts folder.
+`--date YYYY-MM-DD` picks another service day and `--dir PATH` uses only that transcripts folder, for the sermon file too. The native app passes its own folder this way and takes the upload link from Settings → API Keys, so it doesn't see transcripts in the repo's `transcripts/`. `--json` prints the result as JSON for the app.
 
 ## CLI Options
 

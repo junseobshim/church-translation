@@ -1,9 +1,9 @@
 import Security
 import Foundation
 
-/// Minimal generic-password Keychain wrapper for the two API keys
+/// Minimal generic-password Keychain wrapper for the API keys and sermon upload link
 /// (docs/native-macos-app-migration.md §2.3/§2.4 — Settings window, Keychain
-/// instead of .env). Deliberately just get/set for two known accounts; no
+/// instead of .env). Deliberately just get/set for a few known accounts; no
 /// abstraction beyond what Settings actually needs.
 enum KeychainStore {
     private static let service = "com.rcchurch.translation"

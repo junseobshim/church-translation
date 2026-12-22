@@ -40,6 +40,7 @@ private struct GeneralSettingsView: View {
 private struct APIKeysSettingsView: View {
     @State private var sonioxKey: String = KeychainStore.get("SONIOX_API_KEY") ?? ""
     @State private var anthropicKey: String = KeychainStore.get("ANTHROPIC_API_KEY") ?? ""
+    @State private var uploadLink: String = KeychainStore.get("SERMON_UPLOAD_URL") ?? ""
     @State private var saved = false
     @State private var importMessage: String?
     @AppStorage(FontScaleStore.key) private var fontScale = 1.0
@@ -50,11 +51,15 @@ private struct APIKeysSettingsView: View {
                 .font(.scaled(13, scale: fontScale))
             SecureField("Anthropic API Key", text: $anthropicKey)
                 .font(.scaled(13, scale: fontScale))
+            // Secret too: anyone with the link can upload.
+            SecureField("Sermon Upload Link", text: $uploadLink)
+                .font(.scaled(13, scale: fontScale))
 
             HStack {
                 Button("Save") {
                     KeychainStore.set(sonioxKey, for: "SONIOX_API_KEY")
                     KeychainStore.set(anthropicKey, for: "ANTHROPIC_API_KEY")
+                    KeychainStore.set(uploadLink, for: "SERMON_UPLOAD_URL")
                     saved = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { saved = false }
                 }
@@ -76,9 +81,10 @@ private struct APIKeysSettingsView: View {
                     var imported = 0
                     if let v = values["SONIOX_API_KEY"], !v.isEmpty { sonioxKey = v; imported += 1 }
                     if let v = values["ANTHROPIC_API_KEY"], !v.isEmpty { anthropicKey = v; imported += 1 }
+                    if let v = values["SERMON_UPLOAD_URL"], !v.isEmpty { uploadLink = v; imported += 1 }
                     importMessage = imported > 0
-                        ? "Filled \(imported) key(s) from .env — click Save above to store in Keychain."
-                        : "No SONIOX_API_KEY/ANTHROPIC_API_KEY found in .env."
+                        ? "Filled \(imported) field(s) from .env — click Save above to store in Keychain."
+                        : "No API keys or sermon upload link found in .env."
                 }
                 .font(.scaled(13, scale: fontScale))
                 if let importMessage {

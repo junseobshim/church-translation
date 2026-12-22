@@ -33,11 +33,31 @@ final class SessionController {
         let name: String
     }
 
+    /// sermon_upload.py --json's result; the fields the panel shows.
+    struct SermonSummary: Decodable, Equatable {
+        let file: String
+        let start: String
+        let end: String
+        let duration: String
+        let first: String
+        let last: String
+        let notes: [String]
+        let deleted: [String]
+    }
+
+    enum SermonUploadState: Equatable {
+        case idle
+        case uploading
+        case succeeded(SermonSummary)
+        case failed(String)
+    }
+
     static let shared = SessionController()
 
     private(set) var state: State = .idle
     private(set) var log: String = ""
     private(set) var startedAt: Date?
+    private(set) var sermonUpload: SermonUploadState = .idle
 
     /// Fired once after a running process has fully exited via stop(), then
     /// cleared. Used by AppDelegate to complete an in-flight app-quit only
@@ -45,11 +65,18 @@ final class SessionController {
     var onStopped: (() -> Void)?
 
     private var process: Process?
+    private var sermonProcess: Process?
     private var stdoutPipe: Pipe?
     private var stderrPipe: Pipe?
     /// Set by stop(), cleared once the process actually exits — lets the
     /// termination handler tell a requested stop apart from a crash.
     private var stopRequested = false
+
+    /// Never inside the .app: files added there break its signature and vanish
+    /// when the app is replaced. main.py creates the folder. Keep in step with
+    /// APP_TRANSCRIPTS_DIR in transcript.py.
+    private static let transcriptsDir = URL.applicationSupportDirectory
+        .appendingPathComponent("Church Translation/Transcripts")
 
     private func repoRoot() -> URL {
         URL(fileURLWithPath: #filePath)
@@ -312,12 +339,7 @@ final class SessionController {
         if let outlinePath, !outlinePath.isEmpty {
             args += ["--outline", outlinePath]
         }
-        // Never inside the .app: files added there break its signature and
-        // vanish when the app is replaced. main.py creates the folder.
-        // sermon_upload.py reads it too (APP_TRANSCRIPTS_DIR in transcript.py).
-        let transcriptsDir = URL.applicationSupportDirectory
-            .appendingPathComponent("Church Translation/Transcripts")
-        args += ["--transcripts-dir", transcriptsDir.path]
+        args += ["--transcripts-dir", Self.transcriptsDir.path]
         proc.arguments = args
         proc.currentDirectoryURL = mainPy.deletingLastPathComponent()
 
@@ -399,6 +421,81 @@ final class SessionController {
                 proc.terminate()
             }
         }
+    }
+
+    /// After the service: sermon_upload.py finds the sermon in the most recent
+    /// Sunday's transcripts, uploads it, and prunes old transcripts. Refused
+    /// while a session runs, since that transcript isn't complete yet.
+    func uploadSermon() {
+        if case .running = state { return }
+        if sermonUpload == .uploading { return }
+        guard let python = resolvePython(),
+              let script = resolveMainPy()?.deletingLastPathComponent()
+                  .appendingPathComponent("sermon_upload.py"),
+              FileManager.default.fileExists(atPath: script.path) else {
+            sermonUpload = .failed("sermon_upload.py is missing from this copy of the app. Rebuild or reinstall it.")
+            return
+        }
+
+        let proc = Process()
+        proc.executableURL = python
+        // --dir: without it the sermon file would be written next to the
+        // script, inside the signed .app.
+        proc.arguments = ["-B", script.path, "--json", "--dir", Self.transcriptsDir.path]
+        proc.currentDirectoryURL = script.deletingLastPathComponent()
+
+        // As in start(): only set if present, so a repo .env still works.
+        var env = ProcessInfo.processInfo.environment
+        for name in ["ANTHROPIC_API_KEY", "SERMON_UPLOAD_URL"] {
+            if let value = KeychainStore.get(name), !value.isEmpty {
+                env[name] = value
+            }
+        }
+        proc.environment = env
+
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+        errPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            if data.isEmpty { // EOF
+                handle.readabilityHandler = nil
+            } else {
+                self?.appendLog(data)
+            }
+        }
+        proc.terminationHandler = { [weak self] p in
+            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+            let result: SermonUploadState
+            if p.terminationStatus == 0,
+               let summary = try? JSONDecoder().decode(SermonSummary.self, from: data) {
+                result = .succeeded(summary)
+            } else if let failure = try? JSONDecoder().decode([String: String].self, from: data),
+                      let message = failure["error"] {
+                result = .failed(message)
+            } else {
+                result = .failed("The upload ended unexpectedly (exit \(p.terminationStatus)). See the Log tab.")
+            }
+            DispatchQueue.main.async {
+                self?.sermonProcess = nil
+                self?.sermonUpload = result
+            }
+        }
+
+        do {
+            try proc.run()
+            sermonProcess = proc
+            sermonUpload = .uploading
+        } catch {
+            errPipe.fileHandleForReading.readabilityHandler = nil
+            sermonUpload = .failed("Failed to launch the upload: \(error.localizedDescription)")
+        }
+    }
+
+    /// On app quit, so an unfinished upload doesn't carry on unseen.
+    func cancelSermonUpload() {
+        if let sermonProcess, sermonProcess.isRunning { sermonProcess.terminate() }
     }
 
     private func logTail(lines: Int) -> String {

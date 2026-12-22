@@ -58,6 +58,7 @@ struct ContentView: View {
                     settingsSection("Sharing") {
                         settingsRow("Tunnel") { tunnelPicker }
                     }
+                    settingsSection("After the Service") { sermonUploadView }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
@@ -387,6 +388,62 @@ struct ContentView: View {
             allowedContentTypes: [.plainText, .init(filenameExtension: "docx")].compactMap { $0 }
         ) { result in
             Task { await handleOutlineImport(result) }
+        }
+    }
+
+    private var isUploadingSermon: Bool { session.sermonUpload == .uploading }
+
+    private var sermonUploadView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Finds the sermon in this Sunday's transcripts and uploads it. Stop translation first.")
+                .font(.scaled(11, scale: fontScale))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                Button("Upload Sermon Transcript") { session.uploadSermon() }
+                    .buttonStyle(.bordered)
+                    .font(.scaled(13, scale: fontScale))
+                    .disabled(isRunning || isUploadingSermon)
+                if isUploadingSermon {
+                    ProgressView().controlSize(.small)
+                    Text("Finding the sermon and uploading…")
+                        .font(.scaled(13, scale: fontScale))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            sermonUploadResult
+        }
+    }
+
+    @ViewBuilder
+    private var sermonUploadResult: some View {
+        switch session.sermonUpload {
+        case .idle, .uploading:
+            EmptyView()
+        case .succeeded(let sermon):
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Uploaded \(sermon.file) · \(sermon.start)–\(sermon.end) (\(sermon.duration))",
+                      systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text("First: \(sermon.first)")
+                Text("Last: \(sermon.last)")
+                ForEach(sermon.notes, id: \.self) { Text("Note: \($0)") }
+                if !sermon.deleted.isEmpty {
+                    Text("Deleted \(sermon.deleted.count) transcript file(s) from before last Sunday.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.scaled(13, scale: fontScale))
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+        case .failed(let message):
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+                .font(.scaled(13, scale: fontScale))
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
     }
 

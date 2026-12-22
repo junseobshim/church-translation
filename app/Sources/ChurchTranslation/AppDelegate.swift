@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let session = SessionController.shared
+        session.cancelSermonUpload()
         guard case .running = session.state else {
             return .terminateNow
         }
