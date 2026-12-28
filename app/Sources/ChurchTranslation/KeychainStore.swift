@@ -6,7 +6,9 @@ import Foundation
 /// instead of .env). Deliberately just get/set for a few known accounts; no
 /// abstraction beyond what Settings actually needs.
 enum KeychainStore {
-    private static let service = "com.rcchurch.translation"
+    /// "com.rcchurch.translation", except in the test copy of the app
+    /// (tests/app), whose own bundle ID keeps it away from the real keys.
+    private static let service = Bundle.main.bundleIdentifier ?? "com.rcchurch.translation"
 
     static func get(_ account: String) -> String? {
         let query: [String: Any] = [

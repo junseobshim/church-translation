@@ -49,11 +49,14 @@ private struct APIKeysSettingsView: View {
         Form {
             SecureField("Soniox API Key", text: $sonioxKey)
                 .font(.scaled(13, scale: fontScale))
+                .accessibilityIdentifier("sonioxKey")
             SecureField("Anthropic API Key", text: $anthropicKey)
                 .font(.scaled(13, scale: fontScale))
+                .accessibilityIdentifier("anthropicKey")
             // Secret too: anyone with the link can upload.
             SecureField("Sermon Upload Link", text: $uploadLink)
                 .font(.scaled(13, scale: fontScale))
+                .accessibilityIdentifier("uploadLink")
 
             HStack {
                 Button("Save") {

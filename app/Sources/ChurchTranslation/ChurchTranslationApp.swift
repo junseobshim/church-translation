@@ -25,9 +25,11 @@ struct ChurchTranslationApp: App {
         // so the window is meant to be freely resizable rather than always
         // snapping to one exact content size. defaultSize only seeds the
         // very first launch's size — afterward AppKit restores whatever
-        // size/position the operator last left it at.
+        // size/position the operator last left it at. Tall enough to show the
+        // sermon upload and its result without scrolling (tested by the
+        // sermon_upload scenario in tests/app).
         .windowResizability(.automatic)
-        .defaultSize(width: 640, height: 520)
+        .defaultSize(width: 640, height: 700)
         .commands {
             CommandGroup(after: .toolbar) {
                 Button("Increase Text Size") {

@@ -75,6 +75,8 @@ That assembles a proper signed `.app` bundle (Info.plist, bundled Python runtime
 
 Rerun both after changing any Python file, `static/`, `tunnels.json`, or `requirements.txt`: the app runs the copy that `stage_python.sh` puts in `app/Resources/`, not the repo's files. After a Swift-only change, `make_app_bundle.sh` is enough.
 
+To test the app end to end the way it's used live (real buttons, real audio, real captions), run `venv/bin/python3 tests/app/run.py full`. See [tests/app/README.md](tests/app/README.md).
+
 For quicker iteration on this Mac, delete `app/Resources/` and run `bash build/make_app_bundle.sh debug`. With nothing staged, the app runs the repo's `main.py` and `venv` directly, so Python edits apply the next time you start a session. Don't hand that build to anyone else: it only works on the Mac that built it.
 
 > **Don't run both at once.** The native app and the browser control panel both ultimately start `main.py` on the same caption port (`8080` by default) — running one while the other is already mid-session will just fail to bind the port, not merge or coexist. Pick one per machine per service.

@@ -83,8 +83,10 @@ struct ContentView: View {
                     .tint(isRunning ? .red : .accentColor)
                     .controlSize(.large)
                     .disabled(languages.targets.isEmpty)
+                    .accessibilityIdentifier("startStop")
 
                     statusLine
+                        .accessibilityIdentifier("status")
                 }
 
                 if isRunning {
@@ -139,6 +141,7 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
                 .padding(8)
+                .accessibilityIdentifier("log")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .scrollIndicators(.visible)
@@ -202,6 +205,7 @@ struct ContentView: View {
             // device name needs that much room.
             .frame(maxWidth: 360)
             .disabled(isRunning || isLoadingDevices)
+            .accessibilityIdentifier("device")
 
             Button(action: { Task { await loadDevices() } }) {
                 Image(systemName: "arrow.clockwise")
@@ -230,6 +234,7 @@ struct ContentView: View {
             // size segmented controls to their content.
             .fixedSize()
             .disabled(isRunning)
+            .accessibilityIdentifier("source")
         }
     }
 
@@ -249,6 +254,7 @@ struct ContentView: View {
                 }
                 .toggleStyle(.checkbox)
                 .disabled(isRunning || languages.isTargetLocked || !languages.targetAllowed(lang))
+                .accessibilityIdentifier("target-\(lang)")
             }
         }
     }
@@ -344,6 +350,7 @@ struct ContentView: View {
             .controlSize(.large)
             .frame(maxWidth: 360)
             .disabled(isRunning || isLoadingTunnels)
+            .accessibilityIdentifier("tunnel")
 
             Button(action: { Task { await loadTunnels() } }) {
                 Image(systemName: "arrow.clockwise")
@@ -370,12 +377,14 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .font(.scaled(13, scale: fontScale))
             .disabled(isRunning)
+            .accessibilityIdentifier("outline")
             if outlineFileName != nil {
                 Button(action: clearOutline) {
                     Image(systemName: "xmark.circle.fill")
                 }
                 .buttonStyle(.plain)
                 .disabled(isRunning)
+                .accessibilityIdentifier("outlineClear")
             }
             if let outlineError {
                 Text(outlineError)
@@ -405,6 +414,7 @@ struct ContentView: View {
                     .buttonStyle(.bordered)
                     .font(.scaled(13, scale: fontScale))
                     .disabled(isRunning || isUploadingSermon)
+                    .accessibilityIdentifier("sermonUpload")
                 if isUploadingSermon {
                     ProgressView().controlSize(.small)
                     Text("Finding the sermon and uploading…")

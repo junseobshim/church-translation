@@ -74,9 +74,12 @@ final class SessionController {
 
     /// Never inside the .app: files added there break its signature and vanish
     /// when the app is replaced. main.py creates the folder. Keep in step with
-    /// APP_TRANSCRIPTS_DIR in transcript.py.
+    /// APP_TRANSCRIPTS_DIR in transcript.py. Named after the bundle, so the test
+    /// copy of the app (tests/app) never writes among the real transcripts.
     private static let transcriptsDir = URL.applicationSupportDirectory
-        .appendingPathComponent("Church Translation/Transcripts")
+        .appendingPathComponent(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
+                                ?? "Church Translation")
+        .appendingPathComponent("Transcripts")
 
     private func repoRoot() -> URL {
         URL(fileURLWithPath: #filePath)
